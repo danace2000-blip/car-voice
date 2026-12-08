@@ -1,0 +1,9 @@
+{
+  "name": "Car Voice Assistant",
+  "short_name": "Car Voice",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#070709",
+  "theme_color": "#070709",
+  "orientation": "portrait"
+}
