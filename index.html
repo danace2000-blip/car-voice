@@ -380,15 +380,8 @@
       </div>
 
       <div id="boxGemini">
-        <label>Gemini API Key (Google Pro / AI Studio — saved only on this iPhone)</label>
-        <input id="inpGeminiKey" type="password" placeholder="AIza..." onchange="onGeminiKeyOrTierChange()" />
-        <label style="margin-top:6px;display:block;">Google Account / Model Tier</label>
-        <select id="selGeminiTier" onchange="onGeminiKeyOrTierChange()">
-          <option value="pro_auto">Google Pro Auto (3.1 Pro + Pro TTS, auto-fallback)</option>
-          <option value="pro_tts">Google Pro Voice Priority (2.5 Flash + Pro/3.8 TTS)</option>
-          <option value="flash">Fast Drive Mode (2.5 Flash + 3.8 Lite TTS)</option>
-        </select>
-        <div id="geminiTierHint" style="font-size:0.74rem;color:var(--muted);margin-top:4px;">Pro mode unlocks Gemini 3.1 Pro &amp; Pro Neural TTS with a billed Pro/AI Studio key, or falls back smoothly to 2.5 Flash + 3.8 TTS.</div>
+        <label>Gemini API Key (saved only on this iPhone)</label>
+        <input id="inpGeminiKey" type="password" placeholder="AIza..." onchange="saveCfg()" />
         <label style="margin-top:6px;display:block;">Character Voice (Gemini 3.8 Neural)</label>
         <select id="selGeminiVoice" onchange="onVoiceConfigChange(this, true)">
           <option value="Algenib">Algenib — KITT Classic (Deep Gravelly)</option>
@@ -672,7 +665,6 @@
     document.getElementById("selProvider").value = cfg.provider || "gemini";
     document.getElementById("selTtsService").value = cfg.ttsService || (cfg.provider === "openai" ? "openai" : "gemini");
     document.getElementById("inpGeminiKey").value = cfg.geminiKey || "";
-    document.getElementById("selGeminiTier").value = cfg.geminiTier || "pro_auto";
     const initVoiceId = normalizeVoiceId(cfg.geminiVoice);
     document.getElementById("selGeminiVoice").value = initVoiceId;
     document.getElementById("selVoiceQuick").value = initVoiceId;
@@ -743,7 +735,6 @@
         provider: document.getElementById("selProvider").value,
         ttsService: document.getElementById("selTtsService").value,
         geminiKey: document.getElementById("inpGeminiKey").value.trim(),
-        geminiTier: document.getElementById("selGeminiTier") ? document.getElementById("selGeminiTier").value : "pro_auto",
         geminiVoice: voiceId,
         voiceStyle: prof.style,
         elevenKey: document.getElementById("inpElevenKey").value.trim(),
@@ -826,20 +817,6 @@
       unlockIosAudioSync();
       saveCfg();
       speakPhoneVoiceSample();
-    }
-
-    function onGeminiKeyOrTierChange() {
-      geminiTtsBackoffUntil = 0;
-      for (const k of Object.keys(geminiTtsModelBackoff)) geminiTtsModelBackoff[k] = 0;
-      for (const k of Object.keys(geminiChatModelBackoff)) geminiChatModelBackoff[k] = 0;
-      saveCfg();
-      const tier = document.getElementById("selGeminiTier")?.value || "pro_auto";
-      const hint = document.getElementById("geminiTierHint");
-      if (hint) {
-        hint.textContent = tier === "flash"
-          ? "Fast Drive Mode active: Gemini 2.5 Flash + 3.8 Flash Lite TTS."
-          : "Google Pro Auto active: prioritizes Gemini 3.1 Pro + Pro TTS with instant fallback.";
-      }
     }
 
     function addMsg(role, text) {
@@ -1482,7 +1459,6 @@
       document.getElementById("btnMute").textContent = "Mute Mic";
       geminiTtsBackoffUntil = 0;
       for (const k of Object.keys(geminiTtsModelBackoff)) geminiTtsModelBackoff[k] = 0;
-      for (const k of Object.keys(geminiChatModelBackoff)) geminiChatModelBackoff[k] = 0;
       if (useSpeechRecMode) stopPhoneSpeechRec();
       setKitt("I", 0, 0, 0, true);
       updateBadges();
@@ -1765,7 +1741,6 @@
       document.getElementById("selOpenaiVoice").value = prof.openai;
       geminiTtsBackoffUntil = 0;
       for (const k of Object.keys(geminiTtsModelBackoff)) geminiTtsModelBackoff[k] = 0;
-      for (const k of Object.keys(geminiChatModelBackoff)) geminiChatModelBackoff[k] = 0;
       const c = saveCfg();
       setVoiceEngineHint(prof.label);
       if (cydLinked) {
@@ -2952,10 +2927,8 @@
         });
       }
 
-      const tier = c.geminiTier || "pro_auto";
-      const histDepth = tier === "pro_auto" ? -36 : -24;
       const contents = [
-        ...history.slice(histDepth).map(m => ({
+        ...history.slice(-24).map(m => ({
           role: m.role === "assistant" ? "model" : (m.role || "user"),
           parts: m.parts || [{ text: m.text || m.content || "" }]
         })),
@@ -2963,50 +2936,37 @@
       ];
       const sysText = buildSystemPrompt(c);
       const wantsSearch = !liveCtx && (input.blob || /\b(near me|nearby|closest|nearest|around here|local|where am i|traffic|restaurants|coffee|gas|petrol|directions|distance|how far|news|today|latest|current|price|score|weather|who|what|when)\b/i.test(input.text || ""));
-      const chatModels = tier === "pro_auto"
-        ? ["gemini-3.1-pro-preview", "gemini-pro-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-        : ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
-      const genCfg = { temperature: 0.78, maxOutputTokens: tier === "pro_auto" ? 480 : 320 };
 
       let res = null;
-      let usedChatModel = "gemini-2.5-flash";
-      for (const mdl of chatModels) {
-        if ((geminiChatModelBackoff[mdl] || 0) > Date.now()) continue;
-        try {
-          if (wantsSearch) {
-            res = await callGeminiEndpoint(mdl, c.geminiKey, {
+      if (wantsSearch) {
+        res = await callGeminiEndpoint("gemini-2.5-flash", c.geminiKey, {
+          systemInstruction: { parts: [{ text: sysText }] },
+          contents,
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.78, maxOutputTokens: 320 }
+        });
+      }
+
+      // Automatic fallback if google_search tool hits 429 / 403 / 400
+      if (!res || !res.ok) {
+        const status = res ? res.status : 0;
+        if (!res || status === 429 || status === 400 || status === 403) {
+          res = await callGeminiEndpoint("gemini-2.5-flash", c.geminiKey, {
+            systemInstruction: { parts: [{ text: sysText }] },
+            contents,
+            generationConfig: { temperature: 0.78, maxOutputTokens: 320 }
+          });
+          if (res.status === 429) {
+            res = await callGeminiEndpoint("gemini-2.5-flash-lite", c.geminiKey, {
               systemInstruction: { parts: [{ text: sysText }] },
               contents,
-              tools: [{ google_search: {} }],
-              generationConfig: genCfg
-            });
-            if (res.status === 400 || res.status === 403) {
-              res = await callGeminiEndpoint(mdl, c.geminiKey, {
-                systemInstruction: { parts: [{ text: sysText }] },
-                contents,
-                generationConfig: genCfg
-              });
-            }
-          } else {
-            res = await callGeminiEndpoint(mdl, c.geminiKey, {
-              systemInstruction: { parts: [{ text: sysText }] },
-              contents,
-              generationConfig: genCfg
+              generationConfig: { temperature: 0.78, maxOutputTokens: 320 }
             });
           }
-          if (res && res.ok) {
-            usedChatModel = mdl;
-            break;
-          }
-          if (res && (res.status === 429 || res.status === 404 || res.status === 403)) {
-            geminiChatModelBackoff[mdl] = Date.now() + 300000;
-          }
-        } catch {
-          geminiChatModelBackoff[mdl] = Date.now() + 60000;
         }
       }
 
-      if (!res || !res.ok) throw new Error(res ? `Gemini ${res.status}: ${await res.text()}` : "Gemini request failed.");
+      if (!res.ok) throw new Error(`Gemini ${res.status}: ${await res.text()}`);
       const data = await res.json();
       const rawReply = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(" ");
       const reply = cleanSpeechText(rawReply);
@@ -3018,8 +2978,7 @@
       appendHistoryTurn("model", reply);
       addMsg("assistant", reply);
 
-      const gHint = document.getElementById("geminiTierHint");
-      if (gHint) gHint.textContent = `Active brain: ${usedChatModel}`;
+      // Try Gemini Neural TTS first, fall back cleanly to OpenAI (if key present) or tuned iOS voice
       const myGen = ++speakGen;
       const spokenText = normalizeSpeechText(reply);
       const memTask = extractMemoryInBackground(c, input, reply, userTurnIdx);
@@ -3146,28 +3105,18 @@
       }
     }
 
-    const GEMINI_TTS_MODELS_PRO = [
-      "gemini-2.5-pro-preview-tts",
-      "gemini-3.8-flash-tts",
-      "gemini-3.8-flash-lite-tts",
-      "gemini-3.1-flash-tts-preview",
-      "gemini-2.5-flash-preview-tts"
-    ];
-    const GEMINI_TTS_MODELS_FAST = [
+    const GEMINI_TTS_MODELS = [
       "gemini-3.8-flash-lite-tts",
       "gemini-3.8-flash-tts",
       "gemini-3.1-flash-tts-preview",
       "gemini-2.5-flash-preview-tts"
     ];
     const geminiTtsModelBackoff = {};
-    const geminiChatModelBackoff = {};
 
     async function speakWithGeminiTts(text, apiKey, voiceName, voiceStyle, myGen = speakGen, customCue = "") {
       const promptPrefix = customCue || "Speak with expressive, crisp character:";
       const safeText = String(text || "").replace(/"/g, "");
-      const tier = document.getElementById("selGeminiTier")?.value || "pro_auto";
-      const modelList = tier.startsWith("pro") ? GEMINI_TTS_MODELS_PRO : GEMINI_TTS_MODELS_FAST;
-      for (const model of modelList) {
+      for (const model of GEMINI_TTS_MODELS) {
         if (myGen !== speakGen) return true;
         if ((geminiTtsModelBackoff[model] || 0) > Date.now()) continue;
         const ttsAbort = new AbortController();
