@@ -77,35 +77,58 @@
       cursor: pointer;
     }
     .fs-hud-top, .fs-hud-bottom { display: none; }
-    body.fs-kitt { overflow: hidden; }
+    body.fs-kitt { overflow: hidden; padding: 0; background: #000; }
+    body.fs-kitt > :not(#kittCard) { display: none !important; }
     body.fs-kitt .kitt-card {
       position: fixed;
       inset: 0;
       z-index: 9999;
       border: none;
       border-radius: 0;
-      padding: env(safe-area-inset-top, 14px) 16px env(safe-area-inset-bottom, 16px);
+      box-shadow: none;
+      padding: env(safe-area-inset-top, 6px) 6px env(safe-area-inset-bottom, 6px);
       background: #000;
-      justify-content: space-between;
+      justify-content: center;
+      align-items: center;
     }
     body.fs-kitt canvas {
-      flex: 1;
-      height: 0;
-      min-height: 200px;
       width: 100%;
+      height: 100%;
       object-fit: contain;
     }
-    body.fs-kitt .fs-hud-top {
+    body.fs-kitt.fs-hud-open .fs-hud-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      background: rgba(10, 12, 18, 0.88);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      border: 1px solid #2b3248;
+      border-radius: 14px;
+      padding: 10px;
+      z-index: 10;
     }
-    body.fs-kitt .fs-hud-bottom {
+    body.fs-kitt.fs-hud-open .fs-hud-bottom {
       display: flex;
       flex-direction: column;
       gap: 8px;
+      position: absolute;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      left: 12px;
+      right: 12px;
+      background: rgba(10, 12, 18, 0.88);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      border: 1px solid #2b3248;
+      border-radius: 14px;
+      padding: 10px;
+      z-index: 10;
     }
     .fs-caption {
       min-height: 2.5em;
@@ -207,19 +230,35 @@
   </header>
 
   <div id="kittCard" class="kitt-card">
-    <div class="fs-hud-top">
+    <div class="fs-hud-top" onclick="resetFsHudTimer()" onchange="resetFsHudTimer()">
       <div class="row" style="flex:0 0 auto;gap:6px;">
         <span id="fsStateBadge" class="badge">IDLE</span>
         <button type="button" class="fs-pill-btn" onclick="setKittTheme(0)">Red</button>
         <button type="button" class="fs-pill-btn" onclick="setKittTheme(1)">Amber</button>
         <button type="button" class="fs-pill-btn" onclick="setKittTheme(2)">Blue</button>
       </div>
-      <button type="button" class="fs-pill-btn" onclick="toggleFullscreenKitt(false)">Exit Full Screen</button>
+      <div class="row" style="flex:0 0 auto;gap:6px;">
+        <button type="button" class="fs-pill-btn" onclick="setFsHudOpen(false)">Hide</button>
+        <button type="button" class="fs-pill-btn" onclick="toggleFullscreenKitt(false)">Setup / Chat</button>
+      </div>
     </div>
     <canvas id="kittCanvas" width="640" height="480" onclick="onKittCanvasTap()"></canvas>
-    <div class="fs-hud-bottom">
-      <div id="fsCaption" class="fs-caption">Tap the KITT display or Start below to begin hands-free listening.</div>
+    <div class="fs-hud-bottom" onclick="resetFsHudTimer()" onchange="resetFsHudTimer()">
+      <div id="fsCaption" class="fs-caption">Listening hands-free — speak anytime.</div>
       <div class="mic-meter-bar"><div id="fsMicMeterFill" class="mic-meter-fill"></div></div>
+      <div class="row" style="align-items:center;">
+        <select id="fsVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;padding:8px 10px;font-size:0.85rem;">
+          <option value="en-GB-ThomasNeural">Thomas (Natural JARVIS — UK)</option>
+          <option value="en-GB-RyanNeural">Ryan (UK Natural)</option>
+          <option value="en-GB-LibbyNeural">Libby (UK Warm)</option>
+          <option value="en-GB-SoniaNeural">Sonia (UK Crisp)</option>
+          <option value="en-US-AndrewNeural">Andrew (US Warm)</option>
+          <option value="en-US-BrianNeural">Brian (US Calm)</option>
+          <option value="en-US-AvaNeural">Ava (US Natural)</option>
+          <option value="en-US-EmmaNeural">Emma (US Bright)</option>
+        </select>
+        <button type="button" class="fs-pill-btn" onclick="speakPhoneVoiceSample()">Test</button>
+      </div>
       <button id="fsMainBtn" type="button" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
     </div>
   </div>
@@ -233,7 +272,7 @@
   <div class="row">
     <button id="btnMute" onclick="toggleMute()">Mute Mic</button>
     <button id="btnPtt" onclick="toggleTalkMode()">Mode: Hands-Free</button>
-    <button type="button" onclick="toggleFullscreenKitt(true)" style="background:#1a0c0c;border-color:#5a1d1d;">Full Screen</button>
+    <button type="button" onclick="toggleFullscreenKitt(true, false)" style="background:#1a0c0c;border-color:#5a1d1d;">Graphic Only</button>
   </div>
   <div class="row">
     <button type="button" onclick="setKittTheme(0)">Theme: KITT Red</button>
@@ -487,6 +526,7 @@
     const initVoiceId = normalizeVoiceId(cfg.geminiVoice);
     document.getElementById("selGeminiVoice").value = initVoiceId;
     document.getElementById("selVoiceQuick").value = initVoiceId;
+    if (document.getElementById("fsVoiceQuick")) document.getElementById("fsVoiceQuick").value = initVoiceId;
     document.getElementById("inpOpenaiKey").value = cfg.openaiKey || "";
     document.getElementById("selOpenaiVoice").value = cfg.openaiVoice || "onyx";
     document.getElementById("rngDelay").value = cfg.delayMs ?? 0;
@@ -628,9 +668,28 @@
       if (syncCyd && cydLinked) sendCydCmd("THEME:" + kittTheme);
     }
 
-    function toggleFullscreenKitt(force) {
+    let fsHudTimer = null;
+
+    function resetFsHudTimer() {
+      if (fsHudTimer) { clearTimeout(fsHudTimer); fsHudTimer = null; }
+      if (isFullscreenKitt && document.body.classList.contains("fs-hud-open")) {
+        fsHudTimer = setTimeout(() => {
+          fsHudTimer = null;
+          if (isFullscreenKitt) document.body.classList.remove("fs-hud-open");
+        }, 7000);
+      }
+    }
+
+    function setFsHudOpen(open) {
+      document.body.classList.toggle("fs-hud-open", !!open);
+      if (open) resetFsHudTimer();
+      else if (fsHudTimer) { clearTimeout(fsHudTimer); fsHudTimer = null; }
+    }
+
+    function toggleFullscreenKitt(force, openHud = false) {
       isFullscreenKitt = typeof force === "boolean" ? force : !isFullscreenKitt;
       document.body.classList.toggle("fs-kitt", isFullscreenKitt);
+      setFsHudOpen(isFullscreenKitt && !!openHud);
       if (isFullscreenKitt && document.documentElement.requestFullscreen) {
         try { document.documentElement.requestFullscreen().catch(() => {}); } catch {}
       } else if (!isFullscreenKitt && document.fullscreenElement && document.exitFullscreen) {
@@ -640,10 +699,10 @@
 
     function onKittCanvasTap() {
       if (!isFullscreenKitt) {
-        toggleFullscreenKitt(true);
+        toggleFullscreenKitt(true, false);
         return;
       }
-      onMainPress();
+      setFsHudOpen(!document.body.classList.contains("fs-hud-open"));
     }
 
     setKittTheme(kittTheme, false);
@@ -787,6 +846,8 @@
       document.getElementById("selGeminiVoice").value = vid;
       const qEl = document.getElementById("selVoiceQuick");
       if (qEl) qEl.value = vid;
+      const fsEl = document.getElementById("fsVoiceQuick");
+      if (fsEl) fsEl.value = vid;
       document.getElementById("selOpenaiVoice").value = prof.openai;
       geminiTtsBackoffUntil = 0;
       const c = saveCfg();
@@ -1475,6 +1536,7 @@
           } else {
             setListenStatus("Listening hands-free — speak anytime", "ok");
           }
+          toggleFullscreenKitt(true, false);
           addMsg("system", "Hands-free auto-listening active. Speak anytime.");
         } catch (err) {
           const msg = err && err.message ? err.message : String(err);
