@@ -164,8 +164,9 @@
     .big-btn.active { background: #162945; border-color: #3d7be0; }
     .big-btn.muted { background: #22170a; border-color: #8c5a18; color: #ffca6e; }
     .mic-meter-wrap { display: flex; flex-direction: column; gap: 5px; }
-    .mic-meter-bar { width: 100%; height: 6px; border-radius: 999px; background: #161b26; border: 1px solid #242b3b; overflow: hidden; }
+    .mic-meter-bar { position: relative; width: 100%; height: 8px; border-radius: 999px; background: #161b26; border: 1px solid #242b3b; overflow: hidden; }
     .mic-meter-fill { width: 0%; height: 100%; background: linear-gradient(90deg, #27c26c, #ffd055); transition: width 70ms linear; }
+    .mic-thresh-tick { position: absolute; top: 0; bottom: 0; width: 3px; background: #ff3b30; box-shadow: 0 0 6px #ff3b30; left: 20%; pointer-events: none; z-index: 2; }
     .listen-status { font-size: 0.78rem; color: var(--muted); text-align: center; }
     .listen-status.ok { color: #67e08f; }
     .listen-status.warn { color: #ffd055; }
@@ -246,7 +247,7 @@
     <canvas id="kittCanvas" width="640" height="480" onclick="onKittCanvasTap()"></canvas>
     <div class="fs-hud-bottom" onclick="resetFsHudTimer()" onchange="resetFsHudTimer()">
       <div id="fsCaption" class="fs-caption">Listening hands-free — speak anytime.</div>
-      <div class="mic-meter-bar"><div id="fsMicMeterFill" class="mic-meter-fill"></div></div>
+      <div class="mic-meter-bar"><div id="fsMicMeterFill" class="mic-meter-fill"></div><div id="fsMicThreshTick" class="mic-thresh-tick"></div></div>
       <div class="row" style="align-items:center;">
         <select id="fsVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;padding:8px 10px;font-size:0.85rem;">
           <option value="Algenib">Algenib — KITT Classic (Deep Gravelly)</option>
@@ -268,7 +269,7 @@
 
   <button id="btnMain" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
   <div class="mic-meter-wrap">
-    <div class="mic-meter-bar"><div id="micMeterFill" class="mic-meter-fill"></div></div>
+    <div class="mic-meter-bar"><div id="micMeterFill" class="mic-meter-fill"></div><div id="micThreshTick" class="mic-thresh-tick"></div></div>
     <div id="listenStatus" class="listen-status">Tap above once for hands-free auto-listening</div>
   </div>
 
@@ -322,6 +323,30 @@
         <button type="button" onclick="testPhoneBtAudio()">Test Audio</button>
       </div>
       <div id="btRouteMsg" style="font-size:0.78rem;color:var(--muted);">Using Phone Speaker &amp; Mic, or switch to Car USB / Bluetooth above.</div>
+      <div style="border-top:1px solid #202536;padding-top:8px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
+        <label>Mic Sensitivity &amp; Noise Gate (Red Line on Meter)</label>
+        <div class="row">
+          <button type="button" onclick="applyMicPreset('quiet')">Quiet Room</button>
+          <button type="button" onclick="applyMicPreset('normal')">Normal / Car</button>
+          <button type="button" onclick="applyMicPreset('noisy')">Loud Highway</button>
+        </div>
+        <div>
+          <label>Noise Gate Threshold (<span id="lblMicThresh">0.028</span> — higher = less sensitive)</label>
+          <input id="rngMicThresh" type="range" min="0.008" max="0.120" step="0.002" value="0.028"
+            oninput="onMicTuningInput()" onchange="saveCfg()" />
+        </div>
+        <div>
+          <label>Voice vs Ambient Boost (<span id="lblVadMult">3.0</span>x background)</label>
+          <input id="rngVadMult" type="range" min="1.6" max="6.0" step="0.2" value="3.0"
+            oninput="onMicTuningInput()" onchange="saveCfg()" />
+        </div>
+        <div>
+          <label>End-of-Speech Pause (<span id="lblSilenceMs">900</span> ms)</label>
+          <input id="rngSilenceMs" type="range" min="400" max="2000" step="100" value="900"
+            oninput="onMicTuningInput()" onchange="saveCfg()" />
+        </div>
+        <button type="button" onclick="recalibrateMicNoise()">Re-Calibrate Room / Car Noise</button>
+      </div>
     </div>
   </details>
 
@@ -679,6 +704,16 @@
     document.getElementById("selOpenaiVoice").value = cfg.openaiVoice || "onyx";
     document.getElementById("rngDelay").value = cfg.delayMs ?? 0;
     document.getElementById("lblDelay").textContent = cfg.delayMs ?? 0;
+    const initThresh = Math.max(0.008, Math.min(0.120, parseFloat(cfg.micThresh ?? 0.028) || 0.028));
+    const initMult = Math.max(1.6, Math.min(6.0, parseFloat(cfg.vadMult ?? 3.0) || 3.0));
+    const initSil = Math.max(400, Math.min(2000, parseInt(cfg.silenceMs ?? 900, 10) || 900));
+    document.getElementById("rngMicThresh").value = initThresh.toFixed(3);
+    document.getElementById("lblMicThresh").textContent = initThresh.toFixed(3);
+    document.getElementById("rngVadMult").value = initMult.toFixed(1);
+    document.getElementById("lblVadMult").textContent = initMult.toFixed(1);
+    document.getElementById("rngSilenceMs").value = initSil;
+    document.getElementById("lblSilenceMs").textContent = initSil;
+    let vadCalibReset = false;
     let savedAudioOutId = cfg.phoneAudioOut || "";
     let savedAudioInId = cfg.phoneAudioIn || "";
     let savedIosVoiceUri = cfg.iosVoiceUri || "";
@@ -753,6 +788,9 @@
         charPrompt: document.getElementById("txtCharPrompt") ? document.getElementById("txtCharPrompt").value.trim() : SYSTEM_PROMPT,
         voiceCue: document.getElementById("inpVoiceCue") ? document.getElementById("inpVoiceCue").value.trim() : "",
         delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10),
+        micThresh: parseFloat(document.getElementById("rngMicThresh")?.value || "0.028"),
+        vadMult: parseFloat(document.getElementById("rngVadMult")?.value || "3.0"),
+        silenceMs: parseInt(document.getElementById("rngSilenceMs")?.value || "900", 10),
         gpsEnabled: gpsEnabled,
         lastGps: gpsState,
         memoryEnabled: memoryEnabled,
@@ -2053,13 +2091,67 @@
       }
     }
 
-    function setMicMeterPct(pct) {
+    function setMicMeterPct(pct, threshPct = null) {
       const w = Math.max(0, Math.min(100, pct)) + "%";
       const el = document.getElementById("micMeterFill");
       if (el) el.style.width = w;
       const fsEl = document.getElementById("fsMicMeterFill");
       if (fsEl) fsEl.style.width = w;
+      if (threshPct !== null) {
+        const tw = Math.max(2, Math.min(98, threshPct)) + "%";
+        const t1 = document.getElementById("micThreshTick");
+        if (t1) t1.style.left = tw;
+        const t2 = document.getElementById("fsMicThreshTick");
+        if (t2) t2.style.left = tw;
+      }
     }
+
+    function getVadSettings() {
+      return {
+        minThresh: Math.max(0.008, parseFloat(document.getElementById("rngMicThresh")?.value || "0.028")),
+        mult: Math.max(1.6, parseFloat(document.getElementById("rngVadMult")?.value || "3.0")),
+        silenceMs: Math.max(400, parseInt(document.getElementById("rngSilenceMs")?.value || "900", 10))
+      };
+    }
+
+    function updateMicThreshTickOnly() {
+      const v = getVadSettings();
+      setMicMeterPct(0, (v.minThresh / 0.14) * 100);
+    }
+
+    function onMicTuningInput() {
+      const v = getVadSettings();
+      const l1 = document.getElementById("lblMicThresh");
+      const l2 = document.getElementById("lblVadMult");
+      const l3 = document.getElementById("lblSilenceMs");
+      if (l1) l1.textContent = v.minThresh.toFixed(3);
+      if (l2) l2.textContent = v.mult.toFixed(1);
+      if (l3) l3.textContent = v.silenceMs;
+      setMicMeterPct(parseFloat(document.getElementById("micMeterFill")?.style.width || "0") || 0, (v.minThresh / 0.14) * 100);
+    }
+
+    function applyMicPreset(mode) {
+      const presets = {
+        quiet:  { t: "0.014", m: "2.3", s: "850" },
+        normal: { t: "0.028", m: "3.0", s: "900" },
+        noisy:  { t: "0.052", m: "3.8", s: "950" }
+      };
+      const p = presets[mode] || presets.normal;
+      document.getElementById("rngMicThresh").value = p.t;
+      document.getElementById("rngVadMult").value = p.m;
+      document.getElementById("rngSilenceMs").value = p.s;
+      onMicTuningInput();
+      saveCfg();
+      vadCalibReset = true;
+      addMsg("system", `Mic preset set to ${mode} (threshold ${p.t}, ${p.m}x).`);
+    }
+
+    function recalibrateMicNoise() {
+      vadCalibReset = true;
+      setListenStatus("Stay quiet for 0.5s — calibrating noise floor...", "warn");
+    }
+
+    updateMicThreshTickOnly();
 
     function pickMimeType() {
       if (typeof MediaRecorder === "undefined") return "";
@@ -2283,9 +2375,10 @@
       vadLoopRunning = true;
       const buf = new Float32Array(micAnalyser.fftSize);
       const fBins = new Uint8Array(micAnalyser.frequencyBinCount);
-      let noiseFloor = 0.009;
+      let noiseFloor = 0.012;
       let calibCount = 0;
       let speaking = false;
+      let aboveCount = 0;
       let chunks = [];
       let speechStart = 0;
       let lastVoice = 0;
@@ -2295,12 +2388,20 @@
         if (!started || muted || busy || pttMode || useSpeechRecMode || !micAnalyser) {
           if (speaking) {
             speaking = false;
+            aboveCount = 0;
             try {
               if (activeRecorder && activeRecorder.state === "recording") activeRecorder.stop();
             } catch {}
           }
           setMicMeterPct(0);
           return;
+        }
+
+        if (vadCalibReset) {
+          vadCalibReset = false;
+          calibCount = 0;
+          noiseFloor = 0.012;
+          aboveCount = 0;
         }
 
         micAnalyser.getFloatTimeDomainData(buf);
@@ -2310,57 +2411,64 @@
         const now = performance.now();
 
         if (calibCount < 25) {
-          noiseFloor = Math.min(0.028, 0.88 * noiseFloor + 0.12 * Math.max(0.005, rms * 1.15));
+          noiseFloor = Math.min(0.085, 0.86 * noiseFloor + 0.14 * Math.max(0.005, rms * 1.15));
           calibCount++;
           setListenStatus("Calibrating microphone...", "");
           return;
         }
 
-        const thresh = Math.max(0.011, noiseFloor * 2.15);
-        setMicMeterPct(Math.round((rms / Math.max(0.045, thresh * 3)) * 100));
+        const vs = getVadSettings();
+        const thresh = Math.max(vs.minThresh, noiseFloor * vs.mult);
+        setMicMeterPct((rms / 0.14) * 100, (thresh / 0.14) * 100);
 
         if (!speaking && now < postSpeakCooldownUntil) {
-          noiseFloor = Math.min(0.028, 0.96 * noiseFloor + 0.04 * Math.min(rms, thresh));
+          noiseFloor = Math.min(0.085, 0.96 * noiseFloor + 0.04 * Math.min(rms, thresh));
+          aboveCount = 0;
           return;
         }
 
         if (!speaking) {
           if (rms > thresh) {
-            speaking = true;
-            speechStart = now;
-            lastVoice = now;
-            chunks = [];
-            try {
-              const mime = pickMimeType();
+            aboveCount++;
+            if (aboveCount >= 2) {
+              speaking = true;
+              aboveCount = 0;
+              speechStart = now;
+              lastVoice = now;
+              chunks = [];
               try {
-                activeRecorder = mime ? new MediaRecorder(micStream, { mimeType: mime }) : new MediaRecorder(micStream);
-              } catch {
-                activeRecorder = new MediaRecorder(micStream);
-              }
-              activeRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-              activeRecorder.onstop = () => {
-                const dur = performance.now() - speechStart;
-                const blob = new Blob(chunks, { type: (activeRecorder && activeRecorder.mimeType) || "audio/mp4" });
-                if (dur >= 380 && blob.size > 600) {
-                  handleAudioInput(blob);
-                } else {
-                  setKitt("I", 0, 0, 0, true);
-                  setListenStatus("Listening hands-free — speak anytime", "ok");
+                const mime = pickMimeType();
+                try {
+                  activeRecorder = mime ? new MediaRecorder(micStream, { mimeType: mime }) : new MediaRecorder(micStream);
+                } catch {
+                  activeRecorder = new MediaRecorder(micStream);
                 }
-              };
-              activeRecorder.start(120);
-              setKitt("L", 40, 65, 40, true);
-              setListenStatus("Hearing you...", "ok");
-            } catch {
-              speaking = false;
-              activeRecorder = null;
-              if (window.SpeechRecognition || window.webkitSpeechRecognition) {
-                useSpeechRecMode = true;
-                startPhoneSpeechRec();
+                activeRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+                activeRecorder.onstop = () => {
+                  const dur = performance.now() - speechStart;
+                  const blob = new Blob(chunks, { type: (activeRecorder && activeRecorder.mimeType) || "audio/mp4" });
+                  if (dur >= 420 && blob.size > 700) {
+                    handleAudioInput(blob);
+                  } else {
+                    setKitt("I", 0, 0, 0, true);
+                    setListenStatus("Listening hands-free — speak anytime", "ok");
+                  }
+                };
+                activeRecorder.start(120);
+                setKitt("L", 40, 65, 40, true);
+                setListenStatus("Hearing you...", "ok");
+              } catch {
+                speaking = false;
+                activeRecorder = null;
+                if (window.SpeechRecognition || window.webkitSpeechRecognition) {
+                  useSpeechRecMode = true;
+                  startPhoneSpeechRec();
+                }
               }
             }
           } else {
-            noiseFloor = Math.min(0.028, 0.985 * noiseFloor + 0.015 * Math.min(rms, thresh));
+            aboveCount = 0;
+            noiseFloor = Math.min(0.085, 0.985 * noiseFloor + 0.015 * Math.min(rms, thresh));
           }
         } else {
           if (rms > thresh * 0.85) lastVoice = now;
@@ -2376,7 +2484,7 @@
           const rBar = Math.min(255, Math.max(base * 0.55, Math.round((high / 43) * 1.7)));
           setKitt("L", lBar, cBar, rBar);
 
-          if ((now - lastVoice) > 900 || (now - speechStart) > 18000) {
+          if ((now - lastVoice) > vs.silenceMs || (now - speechStart) > 18000) {
             speaking = false;
             try {
               if (activeRecorder && activeRecorder.state === "recording") {
