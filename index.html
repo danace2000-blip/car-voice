@@ -7,7 +7,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#070709" />
   <link rel="manifest" href="manifest.json" />
-  <title>Car Voice Assistant</title>
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>KITT Voice — iPhone Display</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -59,14 +60,73 @@
       border: 1px solid #300a0a;
       border-radius: 12px;
       padding: 10px;
-      box-shadow: 0 0 24px rgba(232, 20, 12, 0.14);
+      box-shadow: 0 0 24px rgba(232, 20, 12, 0.16);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
+    .kitt-card.theme-amber { border-color: #4a2a06; box-shadow: 0 0 24px rgba(255, 140, 0, 0.16); }
+    .kitt-card.theme-blue { border-color: #082d52; box-shadow: 0 0 24px rgba(0, 140, 255, 0.18); }
     canvas {
       width: 100%;
-      height: 165px;
+      height: 185px;
       display: block;
       background: #000;
       border-radius: 8px;
+      cursor: pointer;
+    }
+    .fs-hud-top, .fs-hud-bottom { display: none; }
+    body.fs-kitt { overflow: hidden; }
+    body.fs-kitt .kitt-card {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      border: none;
+      border-radius: 0;
+      padding: env(safe-area-inset-top, 14px) 16px env(safe-area-inset-bottom, 16px);
+      background: #000;
+      justify-content: space-between;
+    }
+    body.fs-kitt canvas {
+      flex: 1;
+      height: 0;
+      min-height: 200px;
+      width: 100%;
+      object-fit: contain;
+    }
+    body.fs-kitt .fs-hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    body.fs-kitt .fs-hud-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .fs-caption {
+      min-height: 2.5em;
+      max-height: 4.2em;
+      overflow: hidden;
+      font-size: 0.96rem;
+      line-height: 1.35;
+      color: #dce2f0;
+      text-align: center;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(16, 18, 26, 0.78);
+      border: 1px solid #222738;
+    }
+    .fs-pill-btn {
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: #131722;
+      border: 1px solid #2c3245;
+      color: #eef0f6;
     }
     .big-btn {
       width: 100%;
@@ -137,17 +197,31 @@
 </head>
 <body>
   <header>
-    <h1>Car Voice</h1>
+    <h1 id="hdrTitle">KITT Voice</h1>
     <div class="badges">
-      <span id="bCyd" class="badge">CYD: Offline</span>
-      <span id="bHost" class="badge">Host: --</span>
+      <span id="bCyd" class="badge ok">Display: iPhone</span>
+      <span id="bHost" class="badge ok">iPhone Standalone</span>
       <span id="bState" class="badge">IDLE</span>
       <span class="badge ok">Internet: Live</span>
     </div>
   </header>
 
-  <div class="kitt-card">
-    <canvas id="kittCanvas" width="320" height="240"></canvas>
+  <div id="kittCard" class="kitt-card">
+    <div class="fs-hud-top">
+      <div class="row" style="flex:0 0 auto;gap:6px;">
+        <span id="fsStateBadge" class="badge">IDLE</span>
+        <button type="button" class="fs-pill-btn" onclick="setKittTheme(0)">Red</button>
+        <button type="button" class="fs-pill-btn" onclick="setKittTheme(1)">Amber</button>
+        <button type="button" class="fs-pill-btn" onclick="setKittTheme(2)">Blue</button>
+      </div>
+      <button type="button" class="fs-pill-btn" onclick="toggleFullscreenKitt(false)">Exit Full Screen</button>
+    </div>
+    <canvas id="kittCanvas" width="640" height="480" onclick="onKittCanvasTap()"></canvas>
+    <div class="fs-hud-bottom">
+      <div id="fsCaption" class="fs-caption">Tap the KITT display or Start below to begin hands-free listening.</div>
+      <div class="mic-meter-bar"><div id="fsMicMeterFill" class="mic-meter-fill"></div></div>
+      <button id="fsMainBtn" type="button" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
+    </div>
   </div>
 
   <button id="btnMain" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
@@ -159,6 +233,12 @@
   <div class="row">
     <button id="btnMute" onclick="toggleMute()">Mute Mic</button>
     <button id="btnPtt" onclick="toggleTalkMode()">Mode: Hands-Free</button>
+    <button type="button" onclick="toggleFullscreenKitt(true)" style="background:#1a0c0c;border-color:#5a1d1d;">Full Screen</button>
+  </div>
+  <div class="row">
+    <button type="button" onclick="setKittTheme(0)">Theme: KITT Red</button>
+    <button type="button" onclick="setKittTheme(1)">Amber</button>
+    <button type="button" onclick="setKittTheme(2)">Cyber Blue</button>
   </div>
 
   <details open>
@@ -201,10 +281,11 @@
     <summary>Setup: CYD Pair Code &amp; Cloud AI Key</summary>
     <div class="cfg">
       <div>
-        <label>CYD Link Mode</label>
+        <label>Mode (iPhone Standalone or Optional CYD Link)</label>
         <select id="selLinkMode" onchange="onLinkModeChange()">
+          <option value="standalone">iPhone Only (Standalone — No CYD Needed)</option>
+          <option value="mqtt">Cloud MQTT Relay (Optional CYD Pair Code)</option>
           <option value="direct">Direct CYD Wi-Fi (VOICE-CYD — No Password)</option>
-          <option value="mqtt">Cloud MQTT Relay (Pair Code)</option>
         </select>
       </div>
 
@@ -292,6 +373,9 @@
 
     let kittState = "I";
     let lvls = [0, 0, 0];
+    let kittPeaks = [0, 0, 0];
+    let kittTheme = 0;
+    let isFullscreenKitt = false;
     let started = false;
     let muted = false;
     let busy = false;
@@ -372,8 +456,9 @@
       return VOICE_PROFILES[normalizeVoiceId(voiceId)] || VOICE_PROFILES["en-GB-ThomasNeural"];
     }
 
-    const defaultLinkMode = cfg.linkMode || (location.protocol === "http:" ? "direct" : "mqtt");
+    const defaultLinkMode = cfg.linkMode || (qp.get("pair") ? "mqtt" : (location.protocol === "http:" && !isLocalHost ? "direct" : "standalone"));
     document.getElementById("selLinkMode").value = defaultLinkMode;
+    kittTheme = Number.isFinite(cfg.theme) ? cfg.theme : parseInt(cfg.theme || "0", 10) || 0;
     document.getElementById("inpDirectHost").value = defaultDirectHost;
     document.getElementById("inpPair").value = (cfg.pairCode || "ADE314").toUpperCase();
     document.getElementById("selProvider").value = cfg.provider || "gemini";
@@ -421,7 +506,8 @@
         openaiVoice: document.getElementById("selOpenaiVoice").value,
         phoneAudioIn: document.getElementById("selPhoneAudioIn").value || savedAudioInId || "",
         phoneAudioOut: document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "",
-        delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10)
+        delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10),
+        theme: kittTheme
       };
       localStorage.setItem("car_voice_cfg", JSON.stringify(next));
       return next;
@@ -431,6 +517,18 @@
       const m = document.getElementById("selLinkMode").value;
       document.getElementById("boxDirectLink").style.display = m === "direct" ? "block" : "none";
       document.getElementById("boxMqttLink").style.display = m === "mqtt" ? "block" : "none";
+      const bCyd = document.getElementById("bCyd");
+      const bHost = document.getElementById("bHost");
+      if (m === "standalone") {
+        if (mqttClient) { try { mqttClient.end(true); } catch {} mqttClient = null; }
+        if (directWsTimer) { clearTimeout(directWsTimer); directWsTimer = null; }
+        if (directWs) { try { directWs.close(); } catch {} directWs = null; }
+        cydLinked = false;
+        if (bCyd) { bCyd.textContent = "Display: iPhone"; bCyd.className = "badge ok"; }
+        if (bHost) { bHost.textContent = "iPhone Standalone"; bHost.className = "badge ok"; }
+        if (doSave) saveCfg();
+        return;
+      }
       if (doSave) {
         saveCfg();
         if (m === "direct") {
@@ -458,6 +556,10 @@
       d.textContent = text;
       log.appendChild(d);
       log.scrollTop = log.scrollHeight;
+      const cap = document.getElementById("fsCaption");
+      if (cap && (role === "assistant" || role === "user")) {
+        cap.textContent = (role === "user" ? "You: " : "") + text;
+      }
     }
 
     function clearChat() {
@@ -484,63 +586,126 @@
       }
     }
 
+    const KITT_THEMES = [
+      { unlit: "#180303", lit: "#e80c0c", core: "#ff8c64", glow: "rgba(255,36,20,0.65)", title: "#ff3a2d", cls: "" },
+      { unlit: "#1b0e02", lit: "#ff8c00", core: "#ffe27a", glow: "rgba(255,160,20,0.65)", title: "#ff9d1a", cls: "theme-amber" },
+      { unlit: "#02101d", lit: "#008cff", core: "#8ee7ff", glow: "rgba(0,160,255,0.65)", title: "#38a8ff", cls: "theme-blue" }
+    ];
+
+    function setKittTheme(idx, syncCyd = true) {
+      kittTheme = Math.max(0, Math.min(2, idx | 0));
+      const th = KITT_THEMES[kittTheme] || KITT_THEMES[0];
+      const card = document.getElementById("kittCard");
+      if (card) card.className = "kitt-card" + (th.cls ? " " + th.cls : "");
+      const hdr = document.getElementById("hdrTitle");
+      if (hdr) hdr.style.color = th.title;
+      saveCfg();
+      if (syncCyd && cydLinked) sendCydCmd("THEME:" + kittTheme);
+    }
+
+    function toggleFullscreenKitt(force) {
+      isFullscreenKitt = typeof force === "boolean" ? force : !isFullscreenKitt;
+      document.body.classList.toggle("fs-kitt", isFullscreenKitt);
+      if (isFullscreenKitt && document.documentElement.requestFullscreen) {
+        try { document.documentElement.requestFullscreen().catch(() => {}); } catch {}
+      } else if (!isFullscreenKitt && document.fullscreenElement && document.exitFullscreen) {
+        try { document.exitFullscreen().catch(() => {}); } catch {}
+      }
+    }
+
+    function onKittCanvasTap() {
+      if (!isFullscreenKitt) {
+        toggleFullscreenKitt(true);
+        return;
+      }
+      onMainPress();
+    }
+
+    setKittTheme(kittTheme, false);
+
     function updateBadges() {
       const names = { I: "IDLE", L: "LISTENING", T: "THINKING", S: "SPEAKING", M: "MUTED" };
+      const cls = "badge " + (kittState === "S" || kittState === "L" ? "ok" : kittState === "M" ? "warn" : "");
       const b = document.getElementById("bState");
-      b.textContent = names[kittState] || kittState;
-      b.className = "badge " + (kittState === "S" || kittState === "L" ? "ok" : kittState === "M" ? "warn" : "");
+      if (b) {
+        b.textContent = names[kittState] || kittState;
+        b.className = cls;
+      }
+      const fsB = document.getElementById("fsStateBadge");
+      if (fsB) {
+        fsB.textContent = names[kittState] || kittState;
+        fsB.className = cls;
+      }
 
-      const btn = document.getElementById("btnMain");
+      let label = "START VOICE ASSISTANT", btnCls = "big-btn";
       if (!started) {
-        btn.textContent = "START VOICE ASSISTANT";
-        btn.className = "big-btn";
+        label = "START VOICE ASSISTANT";
+        btnCls = "big-btn";
       } else if (busy) {
-        btn.textContent = "TAP TO INTERRUPT";
-        btn.className = "big-btn";
+        label = "TAP TO INTERRUPT";
+        btnCls = "big-btn";
       } else if (pttMode) {
-        btn.textContent = pttRecording ? "TAP TO SEND" : "TAP TO TALK";
-        btn.className = pttRecording ? "big-btn active" : "big-btn";
+        label = pttRecording ? "TAP TO SEND" : "TAP TO TALK";
+        btnCls = pttRecording ? "big-btn active" : "big-btn";
       } else if (muted) {
-        btn.textContent = "MIC MUTED — TAP TO RESUME";
-        btn.className = "big-btn muted";
+        label = "MIC MUTED — TAP TO RESUME";
+        btnCls = "big-btn muted";
       } else {
-        btn.textContent = "LISTENING — TAP TO MUTE";
-        btn.className = "big-btn active";
+        label = "LISTENING — TAP TO MUTE";
+        btnCls = "big-btn active";
+      }
+      for (const id of ["btnMain", "fsMainBtn"]) {
+        const el = document.getElementById(id);
+        if (el) { el.textContent = label; el.className = btnCls; }
       }
     }
 
     function drawKitt() {
+      const W = canvas.width, H = canvas.height;
       ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, 320, 240);
-      const colX = [8, 106, 224], colW = [88, 108, 88];
+      ctx.fillRect(0, 0, W, H);
+      const colX = [16, 212, 448], colW = [176, 216, 176];
+      const th = KITT_THEMES[kittTheme] || KITT_THEMES[0];
       const pal = kittState === "L"
-        ? { unlit: "#1a0c02", lit: "#ff7a00", core: "#ffd25a" }
-        : { unlit: "#180303", lit: "#e80c0c", core: "#ff7850" };
+        ? { unlit: "#061b0e", lit: "#1be368", core: "#a6ffcb", glow: "rgba(30,235,110,0.6)" }
+        : th;
 
       const now = performance.now();
       let d = [...lvls];
       if (kittState === "I") {
-        const b = 22 + 22 * (0.5 + 0.5 * Math.sin(now * 0.003));
-        d = [b * 0.6, b, b * 0.6];
+        const b = 24 + 24 * (0.5 + 0.5 * Math.sin(now * 0.0032));
+        d = [b * 0.58, b, b * 0.58];
       } else if (kittState === "T") {
-        const p = (now * 0.0036) % 2;
+        const p = (now * 0.0038) % 2;
         const pos = p <= 1 ? p * 2 : (2 - p) * 2;
-        d = [0, 1, 2].map(c => 35 + 195 * Math.pow(Math.max(0, 1 - Math.abs(pos - c) * 0.95), 1.5));
+        d = [0, 1, 2].map(c => 38 + 205 * Math.pow(Math.max(0, 1 - Math.abs(pos - c) * 0.95), 1.5));
       } else if (kittState === "M") {
         d = [0, 18, 0];
       }
 
       for (let c = 0; c < 3; c++) {
         const rad = d[c] > 8 ? Math.min(10, 1 + Math.floor((d[c] - 8) * 9.4 / 247)) : 0;
+        kittPeaks[c] = rad >= kittPeaks[c] ? rad : Math.max(rad, kittPeaks[c] - 0.14);
+        const peakSeg = Math.round(kittPeaks[c]);
         for (let s = 0; s < 19; s++) {
           const dist = Math.abs(s - 9);
-          const y = 7 + s * 12;
+          const y = 14 + s * 24;
           const on = dist < rad;
-          ctx.fillStyle = on ? pal.lit : pal.unlit;
-          ctx.fillRect(colX[c], y, colW[c], 9);
-          if (on) {
-            ctx.fillStyle = dist <= 1 && rad >= 5 ? pal.core : pal.lit;
-            ctx.fillRect(colX[c] + 6, y + 3, colW[c] - 12, 3);
+          const isPeak = !on && peakSeg >= 2 && dist === peakSeg - 1;
+          if (on || isPeak) {
+            ctx.save();
+            ctx.shadowColor = pal.glow;
+            ctx.shadowBlur = on ? 14 : 6;
+            ctx.fillStyle = on ? pal.lit : pal.core;
+            ctx.fillRect(colX[c], y, colW[c], 18);
+            ctx.restore();
+            if (on) {
+              ctx.fillStyle = dist <= 1 && rad >= 5 ? pal.core : pal.lit;
+              ctx.fillRect(colX[c] + 12, y + 5, colW[c] - 24, 8);
+            }
+          } else {
+            ctx.fillStyle = pal.unlit;
+            ctx.fillRect(colX[c], y, colW[c], 18);
           }
         }
       }
@@ -841,6 +1006,7 @@
 
     function sendCydCmd(cmd) {
       const mode = document.getElementById("selLinkMode").value;
+      if (mode === "standalone") return;
       if (mode === "direct") {
         if (directWs && directWs.readyState === 1) {
           directWs.send(cmd);
@@ -856,8 +1022,10 @@
     const initPairCode = document.getElementById("inpPair").value.trim();
     if (defaultLinkMode === "direct") {
       connectDirectWs();
-    } else if (initPairCode) {
+    } else if (defaultLinkMode === "mqtt" && initPairCode) {
       connectMqtt();
+    } else {
+      onLinkModeChange(false);
     }
 
     // ========================================================
@@ -865,14 +1033,24 @@
     // ========================================================
     function setListenStatus(msg, cls = "") {
       const el = document.getElementById("listenStatus");
-      if (!el) return;
-      el.textContent = msg;
-      el.className = "listen-status" + (cls ? " " + cls : "");
+      if (el) {
+        el.textContent = msg;
+        el.className = "listen-status" + (cls ? " " + cls : "");
+      }
+      if (isFullscreenKitt) {
+        const cap = document.getElementById("fsCaption");
+        if (cap && msg && !msg.startsWith("Listening hands-free")) {
+          cap.textContent = msg;
+        }
+      }
     }
 
     function setMicMeterPct(pct) {
+      const w = Math.max(0, Math.min(100, pct)) + "%";
       const el = document.getElementById("micMeterFill");
-      if (el) el.style.width = Math.max(0, Math.min(100, pct)) + "%";
+      if (el) el.style.width = w;
+      const fsEl = document.getElementById("fsMicMeterFill");
+      if (fsEl) fsEl.style.width = w;
     }
 
     function pickMimeType() {
@@ -1093,6 +1271,7 @@
       if (vadLoopRunning || !micAnalyser) return;
       vadLoopRunning = true;
       const buf = new Float32Array(micAnalyser.fftSize);
+      const fBins = new Uint8Array(micAnalyser.frequencyBinCount);
       let noiseFloor = 0.009;
       let calibCount = 0;
       let speaking = false;
@@ -1174,9 +1353,17 @@
           }
         } else {
           if (rms > thresh * 0.85) lastVoice = now;
-          const norm = Math.min(1, Math.max(0, (rms - noiseFloor) / Math.max(0.055, noiseFloor * 4.5)));
-          const c = Math.round(Math.pow(norm, 0.65) * 255);
-          setKitt("L", Math.round(c * 0.72), c, Math.round(c * 0.72));
+          micAnalyser.getByteFrequencyData(fBins);
+          let low = 0, mid = 0, high = 0;
+          for (let i = 2; i <= 10; i++) low += fBins[i];
+          for (let i = 9; i <= 32; i++) mid += fBins[i];
+          for (let i = 28; i <= 70; i++) high += fBins[i];
+          const norm = Math.min(1, Math.max(0, (rms - noiseFloor) / Math.max(0.05, noiseFloor * 4.2)));
+          const base = Math.round(Math.pow(norm, 0.65) * 255);
+          const lBar = Math.min(255, Math.max(base * 0.55, Math.round((low / 9) * 1.45)));
+          const cBar = Math.min(255, Math.max(base, Math.round((mid / 24) * 1.55)));
+          const rBar = Math.min(255, Math.max(base * 0.55, Math.round((high / 43) * 1.7)));
+          setKitt("L", lBar, cBar, rBar);
 
           if ((now - lastVoice) > 900 || (now - speechStart) > 18000) {
             speaking = false;

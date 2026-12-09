@@ -1,9 +1,17 @@
 {
-  "name": "Car Voice Assistant",
-  "short_name": "Car Voice",
+  "name": "KITT Voice",
+  "short_name": "KITT Voice",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#070709",
   "theme_color": "#070709",
-  "orientation": "portrait"
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
 }
