@@ -298,6 +298,7 @@
     <summary>Phone &amp; Car Audio (Input + Output)</summary>
     <div class="cfg">
       <audio id="btRouteAudio" playsinline></audio>
+      <audio id="ttsAudioEl" playsinline style="display:none"></audio>
       <div>
         <label>Microphone Input</label>
         <select id="selPhoneAudioIn" onchange="onPhoneAudioInChange()">
@@ -669,6 +670,44 @@
     }
 
     let fsHudTimer = null;
+    let iosAudioUnlocked = false;
+    let activeAudioUrl = null;
+
+    function unlockIosAudioSync() {
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        if (audioCtx && !iosAudioUnlocked) {
+          const buf = audioCtx.createBuffer(1, 1, 22050);
+          const src = audioCtx.createBufferSource();
+          src.buffer = buf;
+          src.connect(audioCtx.destination);
+          src.start(0);
+        }
+      } catch {}
+      try {
+        const el = document.getElementById("ttsAudioEl");
+        if (el && !iosAudioUnlocked) {
+          el.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+          el.volume = 1.0;
+          el.play().catch(() => {});
+        }
+      } catch {}
+      try {
+        if (window.speechSynthesis && !iosAudioUnlocked) {
+          const u = new SpeechSynthesisUtterance(" ");
+          u.volume = 0;
+          u.rate = 2;
+          window.speechSynthesis.speak(u);
+        }
+      } catch {}
+      iosAudioUnlocked = true;
+    }
 
     function resetFsHudTimer() {
       if (fsHudTimer) { clearTimeout(fsHudTimer); fsHudTimer = null; }
@@ -698,6 +737,7 @@
     }
 
     function onKittCanvasTap() {
+      unlockIosAudioSync();
       if (!isFullscreenKitt) {
         toggleFullscreenKitt(true, false);
         return;
@@ -834,12 +874,14 @@
     }
 
     function onIosVoiceChange() {
+      unlockIosAudioSync();
       savedIosVoiceUri = document.getElementById("selIosVoice").value || "";
       saveCfg();
       speakPhoneVoiceSample();
     }
 
     function onVoiceConfigChange(srcEl = null, preview = false) {
+      if (preview) unlockIosAudioSync();
       const raw = srcEl ? srcEl.value : document.getElementById("selGeminiVoice").value;
       const vid = normalizeVoiceId(raw);
       const prof = getVoiceProfile(vid);
@@ -889,6 +931,7 @@
     }
 
     async function speakPhoneVoiceSample() {
+      unlockIosAudioSync();
       interruptPlayback();
       const myGen = ++speakGen;
       busy = true;
@@ -918,13 +961,13 @@
               body: JSON.stringify({ model: "tts-1", voice: c.openaiVoice || prof.openai, input: sample, response_format: "mp3" })
             });
             if (myGen !== speakGen) return;
-            if (res.ok && audioCtx) {
+            if (res.ok) {
               setVoiceEngineHint(`${prof.label} • OpenAI (${c.openaiVoice || prof.openai})`);
-              await playAudioBuffer(await res.arrayBuffer(), myGen);
+              await playTtsAudioBlob(await res.arrayBuffer(), "audio/mpeg", null, myGen);
               ok = true;
             }
           } catch {}
-        } else if (c.geminiKey && audioCtx) {
+        } else if (c.geminiKey) {
           ok = await speakWithGeminiTts(sample, c.geminiKey, prof.gemini, prof.style, myGen);
         }
         if (!ok && myGen === speakGen) {
@@ -1336,6 +1379,9 @@
         if (audioCtx && audioCtx.state !== "running") {
           await audioCtx.resume();
         }
+        if (micStream) {
+          micStream.getAudioTracks().forEach(t => { if (t.readyState === "live") t.enabled = true; });
+        }
         const trackAlive = micStream && micStream.getAudioTracks().some(t => t.readyState === "live" && t.enabled);
         if (!trackAlive) {
           await switchPhoneMicStream();
@@ -1516,6 +1562,7 @@
     }
 
     async function onMainPress() {
+      unlockIosAudioSync();
       if (!started) {
         const c = saveCfg();
         if (!c.geminiKey && !c.openaiKey) {
@@ -1600,6 +1647,14 @@
         try { activeSourceNode.stop(); } catch {}
         activeSourceNode = null;
       }
+      const ttsEl = document.getElementById("ttsAudioEl");
+      if (ttsEl) {
+        try { ttsEl.pause(); ttsEl.removeAttribute("src"); ttsEl.load(); } catch {}
+      }
+      if (activeAudioUrl) {
+        try { URL.revokeObjectURL(activeAudioUrl); } catch {}
+        activeAudioUrl = null;
+      }
       if (window.speechSynthesis) {
         try { window.speechSynthesis.cancel(); } catch {}
       }
@@ -1650,6 +1705,7 @@
     async function handleAudioInput(blob) {
       if (busy) return;
       busy = true;
+      if (micStream) micStream.getAudioTracks().forEach(t => { t.enabled = false; });
       updateBadges();
       setListenStatus("Thinking & replying...", "warn");
       abortCtrl = new AbortController();
@@ -1687,6 +1743,7 @@
 
       if (busy) interruptPlayback();
       busy = true;
+      if (micStream) micStream.getAudioTracks().forEach(t => { t.enabled = false; });
       updateBadges();
       setListenStatus("Thinking & replying...", "warn");
       abortCtrl = new AbortController();
@@ -1712,6 +1769,7 @@
 
     async function sendTyped(e) {
       e.preventDefault();
+      unlockIosAudioSync();
       const inp = document.getElementById("txtAsk");
       const text = inp.value.trim();
       if (!text) return;
@@ -1901,7 +1959,7 @@
         const pcmBytes = Uint8Array.from(atob(inline.data), ch => ch.charCodeAt(0));
         const wavBuf = wrapPcm16AsWav(pcmBytes, 24000, 1);
         setVoiceEngineHint(`${voiceName || "Orus"} • Gemini Neural`);
-        await playAudioBuffer(wavBuf, myGen);
+        await playTtsAudioBlob(wavBuf, "audio/wav", pcmBytes, myGen);
         return true;
       } catch {
         return false;
@@ -2029,7 +2087,7 @@
       }
       setVoiceEngineHint(`OpenAI (${c.openaiVoice || "onyx"})`);
       const arrBuf = await ttsRes.arrayBuffer();
-      await playAudioBuffer(arrBuf, myGen);
+      await playTtsAudioBlob(arrBuf, "audio/mpeg", null, myGen);
     }
 
     function isCarOrUsbLabel(lbl) {
@@ -2189,24 +2247,27 @@
     }
 
     async function testPhoneBtAudio() {
+      unlockIosAudioSync();
       if (!audioCtx) {
         const AC = window.AudioContext || window.webkitAudioContext;
-        audioCtx = new AC();
+        if (AC) audioCtx = new AC();
       }
-      if (audioCtx.state === "suspended") await audioCtx.resume();
+      if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
       await applySelectedSink();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(523.25, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(784.0, audioCtx.currentTime + 0.18);
-      gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.36);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.38);
-      document.getElementById("btRouteMsg").textContent = "Played Bluetooth audio test chime.";
+      if (audioCtx) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(523.25, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(784.0, audioCtx.currentTime + 0.18);
+        gain.gain.setValueAtTime(0.32, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.36);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.38);
+      }
+      document.getElementById("btRouteMsg").textContent = "Played audio test chime.";
     }
 
     function setPhoneSyncDelay(ms) {
@@ -2227,8 +2288,87 @@
       } catch {}
     })();
 
+    async function playTtsAudioBlob(arrayBuf, mimeType, rawPcmBytes, myGen = speakGen) {
+      if (myGen !== speakGen) return;
+      const el = document.getElementById("ttsAudioEl");
+      const sinkId = document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "";
+      if (el && (!sinkId || typeof el.setSinkId === "function")) {
+        try {
+          if (sinkId && typeof el.setSinkId === "function") await el.setSinkId(sinkId);
+          if (activeAudioUrl) { try { URL.revokeObjectURL(activeAudioUrl); } catch {} activeAudioUrl = null; }
+          activeAudioUrl = URL.createObjectURL(new Blob([arrayBuf], { type: mimeType || "audio/wav" }));
+          el.volume = 1.0;
+          el.src = activeAudioUrl;
+          let pcmView = null;
+          if (rawPcmBytes && rawPcmBytes.byteLength >= 4) {
+            pcmView = new Int16Array(rawPcmBytes.buffer, rawPcmBytes.byteOffset, Math.floor(rawPcmBytes.byteLength / 2));
+          }
+          await new Promise((resolve, reject) => {
+            let done = false;
+            let rafId = 0;
+            let guardTimer = null;
+            const finish = (err) => {
+              if (done) return;
+              done = true;
+              if (rafId) cancelAnimationFrame(rafId);
+              if (guardTimer) clearTimeout(guardTimer);
+              el.onended = null;
+              el.onerror = null;
+              if (activeAudioUrl) { try { URL.revokeObjectURL(activeAudioUrl); } catch {} activeAudioUrl = null; }
+              if (err) reject(err); else resolve();
+            };
+            const animate = () => {
+              if (done || myGen !== speakGen) { finish(); return; }
+              let c = 0, l = 0, r = 0;
+              if (pcmView) {
+                const startIdx = Math.max(0, Math.floor(el.currentTime * 24000) - 320);
+                const endIdx = Math.min(pcmView.length, startIdx + 640);
+                let sum = 0;
+                for (let i = startIdx; i < endIdx; i++) sum += Math.abs(pcmView[i]);
+                const avg = endIdx > startIdx ? sum / (endIdx - startIdx) : 0;
+                const val = Math.min(255, Math.round((avg / 6500) * 255));
+                c = val;
+                l = Math.min(255, Math.round(val * 0.78));
+                r = Math.min(255, Math.round(val * 0.74));
+              } else {
+                const t = performance.now() * 0.012;
+                const w = 0.55 + 0.45 * Math.sin(t * 1.7) * Math.cos(t * 0.65);
+                c = Math.round(65 + w * 175);
+                l = Math.round(c * 0.74);
+                r = Math.round(c * 0.70);
+              }
+              setKitt("S", l, c, r);
+              rafId = requestAnimationFrame(animate);
+            };
+            el.onended = () => finish();
+            el.onerror = () => finish(new Error("Audio element failed"));
+            guardTimer = setTimeout(() => finish(), 45000);
+            const p = el.play();
+            if (p && typeof p.then === "function") {
+              p.then(() => {
+                if (myGen !== speakGen) { try { el.pause(); } catch {} finish(); return; }
+                rafId = requestAnimationFrame(animate);
+              }).catch((e) => finish(e));
+            } else {
+              rafId = requestAnimationFrame(animate);
+            }
+          });
+          return;
+        } catch {}
+      }
+      await playAudioBuffer(arrayBuf, myGen);
+    }
+
     async function playAudioBuffer(arrayBuf, myGen = speakGen) {
       if (myGen !== speakGen) return;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (!audioCtx) return;
+      if (audioCtx.state !== "running") {
+        try { await audioCtx.resume(); } catch {}
+      }
       await applySelectedSink();
       const decoded = await audioCtx.decodeAudioData(arrayBuf.slice(0));
       if (myGen !== speakGen) return;
@@ -2236,7 +2376,7 @@
         try { activeSourceNode.stop(); } catch {}
         activeSourceNode = null;
       }
-      if (window.speechSynthesis) {
+      if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
         try { window.speechSynthesis.cancel(); } catch {}
       }
       if (synthFallbackTimer) { clearInterval(synthFallbackTimer); synthFallbackTimer = null; }
@@ -2251,6 +2391,13 @@
 
         const bins = new Uint8Array(analyser.frequencyBinCount);
         let done = false;
+        const guard = setTimeout(() => {
+          if (!done) {
+            done = true;
+            if (activeSourceNode === src) activeSourceNode = null;
+            resolve();
+          }
+        }, Math.max(3000, Math.ceil((decoded.duration || 10) * 1000) + 1500));
 
         function pumpLevels() {
           if (done || myGen !== speakGen) return;
@@ -2268,6 +2415,7 @@
 
         src.onended = () => {
           done = true;
+          clearTimeout(guard);
           if (activeSourceNode === src) activeSourceNode = null;
           resolve();
         };
@@ -2314,39 +2462,55 @@
       }
       return new Promise((resolve) => {
         if (!window.speechSynthesis || myGen !== speakGen) { resolve(); return; }
-        try { window.speechSynthesis.cancel(); } catch {}
         const prof = getVoiceProfile(voiceId);
-        const u = new SpeechSynthesisUtterance(text);
-        const best = pickBestBrowserVoice(voiceId);
-        if (best) {
-          u.voice = best;
-          u.lang = best.lang || (prof.lang === "en-gb" ? "en-GB" : "en-US");
-        } else {
-          u.lang = prof.lang === "en-gb" ? "en-GB" : "en-US";
-        }
-        u.pitch = prof.pitch || 1.0;
-        u.rate = prof.rate || 1.0;
-        setVoiceEngineHint(`${prof.label} • Device (${best ? best.name : u.lang})`);
-        let tickN = 0;
-        synthFallbackTimer = setInterval(() => {
-          if (myGen !== speakGen) {
-            clearInterval(synthFallbackTimer);
-            synthFallbackTimer = null;
-            resolve();
-            return;
-          }
-          tickN += 0.38;
-          const wave = 0.55 + 0.45 * Math.sin(tickN * 1.9) * Math.cos(tickN * 0.7);
-          const c = Math.round(70 + wave * 165 + Math.random() * 25);
-          const l = Math.min(255, Math.round(c * 0.72 + Math.random() * 22));
-          const r = Math.min(255, Math.round(c * 0.68 + Math.random() * 28));
-          setKitt("S", l, Math.min(255, c), r);
-        }, 55);
-        u.onend = u.onerror = () => {
+        let done = false;
+        let guardTimer = null;
+        const finish = (errMsg) => {
+          if (done) return;
+          done = true;
           if (synthFallbackTimer) { clearInterval(synthFallbackTimer); synthFallbackTimer = null; }
+          if (guardTimer) { clearTimeout(guardTimer); guardTimer = null; }
+          window._activeUtterance = null;
+          if (errMsg) setVoiceEngineHint(`Speech blocked (${errMsg}) — turn off Silent switch / check volume`);
           resolve();
         };
-        window.speechSynthesis.speak(u);
+        const launch = () => {
+          if (done || myGen !== speakGen) { finish(); return; }
+          const u = new SpeechSynthesisUtterance(text);
+          const best = pickBestBrowserVoice(voiceId);
+          if (best) {
+            u.voice = best;
+            u.lang = best.lang || (prof.lang === "en-gb" ? "en-GB" : "en-US");
+          } else {
+            u.lang = prof.lang === "en-gb" ? "en-GB" : "en-US";
+          }
+          u.volume = 1.0;
+          u.pitch = prof.pitch || 1.0;
+          u.rate = prof.rate || 1.0;
+          window._activeUtterance = u;
+          setVoiceEngineHint(`${prof.label} • Device (${best ? best.name : u.lang})`);
+          let tickN = 0;
+          synthFallbackTimer = setInterval(() => {
+            if (done || myGen !== speakGen) { finish(); return; }
+            tickN += 0.38;
+            const wave = 0.55 + 0.45 * Math.sin(tickN * 1.9) * Math.cos(tickN * 0.7);
+            const c = Math.round(70 + wave * 165 + Math.random() * 25);
+            const l = Math.min(255, Math.round(c * 0.72 + Math.random() * 22));
+            const r = Math.min(255, Math.round(c * 0.68 + Math.random() * 28));
+            setKitt("S", l, Math.min(255, c), r);
+          }, 55);
+          u.onend = () => finish();
+          u.onerror = (ev) => finish((ev && ev.error && ev.error !== "interrupted" && ev.error !== "canceled") ? ev.error : "");
+          guardTimer = setTimeout(() => finish(), Math.max(5000, Math.min(26000, text.length * 115)));
+          try { window.speechSynthesis.resume(); } catch {}
+          window.speechSynthesis.speak(u);
+        };
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          try { window.speechSynthesis.cancel(); } catch {}
+          setTimeout(launch, 90);
+        } else {
+          launch();
+        }
       });
     }
   </script>
