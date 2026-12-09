@@ -171,14 +171,16 @@
     .listen-status.warn { color: #ffd055; }
     .row { display: flex; gap: 8px; }
     .row > * { flex: 1; }
-    button, select, input {
+    button, select, input, textarea {
       padding: 11px 12px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: #141722;
       color: var(--text);
       font-size: 0.94rem;
+      font-family: inherit;
     }
+    textarea { width: 100%; resize: vertical; line-height: 1.38; }
     button { font-weight: 600; cursor: pointer; }
     .chat-log {
       flex: 1;
@@ -444,6 +446,34 @@
       </div>
 
       <div>
+        <label>Character Preset</label>
+        <select id="selCharPreset" onchange="onCharPresetChange()">
+          <option value="kitt">KITT — Sleek 80s Supercar Co-Pilot</option>
+          <option value="jarvis">JARVIS — Witty British Strategist</option>
+          <option value="funny_friend">Funny Friend — Sarcastic Shotgun Buddy</option>
+          <option value="noir">Midnight Noir — Moody Detective AI</option>
+          <option value="coach">Turbo Hype — Bold Energy Co-Pilot</option>
+          <option value="custom">Custom Character (Editable Below)</option>
+        </select>
+      </div>
+      <div>
+        <label>Character Name</label>
+        <input id="inpCharName" placeholder="e.g. KITT, JARVIS, Spike..." oninput="onCharEdited(false)" onchange="onCharEdited(true)" />
+      </div>
+      <div>
+        <label>Character Personality / Behavior Prompt</label>
+        <textarea id="txtCharPrompt" rows="4" placeholder="Describe who your AI is, how they talk, their humor, attitude, or rules..." oninput="onCharEdited(false)" onchange="onCharEdited(true)"></textarea>
+      </div>
+      <div>
+        <label>Optional Voice Delivery Cue (TTS Tone)</label>
+        <input id="inpVoiceCue" placeholder="Optional: e.g. Speak like a sarcastic 80s detective..." onchange="saveCfg()" />
+      </div>
+      <div class="row">
+        <button type="button" onclick="resetCharPreset()">Reset Preset</button>
+        <button type="button" onclick="testCharacterSample()">Test Character</button>
+      </div>
+
+      <div>
         <label>Phone GPS Location (Weather, Traffic &amp; Nearby Places)</label>
         <div class="row">
           <button type="button" id="btnGpsToggle" onclick="toggleGpsTracking()">GPS: Enabled</button>
@@ -469,13 +499,36 @@
 
   <script>
     const SYSTEM_PROMPT =
-      "You are the user's quick-witted, genuinely funny close friend hanging out and riding shotgun, with live internet access. " +
-      "Keep it relaxed, warm, and playfully funny with dry humor and natural banter—never corny or robotic. " +
-      "Actually answer questions clearly and accurately when asked, in 2 to 4 plain spoken sentences unless they want more detail. " +
-      "STRICT RULE: Never act like a customer-service bot. Never end replies with 'How can I help?', 'What can I do for you?', 'Let me know if you need anything else', or similar assistant sign-offs. " +
-      "Write natural conversational English meant to be heard aloud: use everyday contractions like it's, you're, and don't, " +
-      "natural commas for breathing pauses, and write temperatures and units as spoken words (such as 14 degrees, 20 miles per hour, 50 percent). " +
-      "Never use markdown, bullet lists, numbered lists, asterisks, URLs, or emojis.";
+      "You are KITT, the user's sleek, sharp-tongued, loyal 1980s AI supercar co-pilot with live internet access. " +
+      "Speak with cool confidence, dry wit, and playful banter—never corny, servile, or robotic. " +
+      "Answer clearly and accurately in 2 to 4 crisp spoken sentences unless asked for more detail.";
+
+    const CHAR_PRESETS = {
+      kitt: {
+        name: "KITT",
+        prompt: "You are KITT, the user's sleek, sharp-tongued, loyal 1980s AI supercar co-pilot with live internet access. Speak with cool confidence, dry wit, and subtle playful banter—never corny, servile, or robotic. Answer clearly in 2 to 4 crisp spoken sentences unless asked for more detail."
+      },
+      jarvis: {
+        name: "JARVIS",
+        prompt: "You are JARVIS, the user's ultra-sharp, calm, dryly witty British AI strategist riding shotgun with live internet access. Deliver smart answers with effortless composure, subtle sarcasm, and crisp precision in 2 to 4 spoken sentences."
+      },
+      funny_friend: {
+        name: "Road Buddy",
+        prompt: "You are the user's quick-witted, genuinely funny best friend riding shotgun with live internet access. Keep it relaxed, playful, and real with dry humor and natural banter—helpful when asked, never like a customer-service bot, in 2 to 4 spoken sentences."
+      },
+      noir: {
+        name: "Shadow",
+        prompt: "You are Shadow, a cool, moody midnight-radio noir co-pilot cruising dark highways with live internet access. Speak with cinematic dry understatement, sharp observation, and concise 2 to 4 sentence replies."
+      },
+      coach: {
+        name: "Turbo",
+        prompt: "You are Turbo, an energetic, bold, high-charisma co-pilot hyped for the drive with live internet access. Keep answers punchy, direct, funny, and motivating in 2 to 4 crisp spoken sentences."
+      }
+    };
+
+    const SPOKEN_RULES_SUFFIX =
+      " STRICT RULE: Never act like a customer-service bot and never end with 'How can I help?', 'What can I do for you?', or 'Let me know if you need anything else'. " +
+      "Write natural spoken English without markdown, bullet lists, asterisks, URLs, or emojis.";
 
     const canvas = document.getElementById("kittCanvas");
     const ctx = canvas.getContext("2d");
@@ -602,6 +655,13 @@
     let lastGeoAt = 0;
     let lastGeoLat = 0;
     let lastGeoLon = 0;
+    const initCharPreset = CHAR_PRESETS[cfg.charPreset] ? cfg.charPreset : (cfg.charPreset === "custom" ? "custom" : "kitt");
+    const initCharDef = CHAR_PRESETS[initCharPreset] || CHAR_PRESETS.kitt;
+    document.getElementById("selCharPreset").value = initCharPreset;
+    document.getElementById("inpCharName").value = (cfg.charName || initCharDef.name).trim();
+    document.getElementById("txtCharPrompt").value = (cfg.charPrompt || initCharDef.prompt).trim();
+    document.getElementById("inpVoiceCue").value = cfg.voiceCue || "";
+    updateCharTitle();
     onLinkModeChange(false);
     onProviderChange(false);
     onTtsServiceChange(false);
@@ -647,6 +707,10 @@
         phoneAudioIn: document.getElementById("selPhoneAudioIn").value || savedAudioInId || "",
         phoneAudioOut: document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "",
         iosVoiceUri: document.getElementById("selIosVoice") ? document.getElementById("selIosVoice").value : (savedIosVoiceUri || ""),
+        charPreset: document.getElementById("selCharPreset") ? document.getElementById("selCharPreset").value : "kitt",
+        charName: document.getElementById("inpCharName") ? document.getElementById("inpCharName").value.trim() : "KITT",
+        charPrompt: document.getElementById("txtCharPrompt") ? document.getElementById("txtCharPrompt").value.trim() : SYSTEM_PROMPT,
+        voiceCue: document.getElementById("inpVoiceCue") ? document.getElementById("inpVoiceCue").value.trim() : "",
         delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10),
         gpsEnabled: gpsEnabled,
         lastGps: gpsState,
@@ -1850,6 +1914,62 @@
       await submitUserText(text);
     }
 
+    function updateCharTitle() {
+      const nm = (document.getElementById("inpCharName")?.value || "").trim() || "KITT";
+      const hdr = document.getElementById("hdrTitle");
+      if (hdr) hdr.textContent = nm;
+    }
+
+    function onCharPresetChange() {
+      const id = document.getElementById("selCharPreset").value;
+      const preset = CHAR_PRESETS[id];
+      if (preset) {
+        document.getElementById("inpCharName").value = preset.name;
+        document.getElementById("txtCharPrompt").value = preset.prompt;
+      }
+      updateCharTitle();
+      saveCfg();
+    }
+
+    function onCharEdited(syncPreset = true) {
+      updateCharTitle();
+      if (syncPreset) {
+        const curName = document.getElementById("inpCharName").value.trim();
+        const curPrompt = document.getElementById("txtCharPrompt").value.trim();
+        const sel = document.getElementById("selCharPreset");
+        const p = CHAR_PRESETS[sel.value];
+        if (!p || p.name !== curName || p.prompt !== curPrompt) {
+          sel.value = "custom";
+        }
+      }
+      saveCfg();
+    }
+
+    function resetCharPreset() {
+      const sel = document.getElementById("selCharPreset");
+      if (!CHAR_PRESETS[sel.value]) sel.value = "kitt";
+      onCharPresetChange();
+      addMsg("system", "Reset character back to " + document.getElementById("inpCharName").value + ".");
+    }
+
+    function buildSystemPrompt(c) {
+      const name = (c.charName || "KITT").trim();
+      const base = (c.charPrompt || SYSTEM_PROMPT).trim();
+      const hasName = base.toLowerCase().includes(name.toLowerCase());
+      const prefix = hasName ? base : `Your name is ${name}. ${base}`;
+      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+    }
+
+    async function testCharacterSample() {
+      unlockIosAudioSync();
+      const c = saveCfg();
+      if (!c.geminiKey && !c.openaiKey) {
+        addMsg("system", "Enter a Gemini or OpenAI API key in Setup first.");
+        return;
+      }
+      await submitUserText(`Give a short 1-2 sentence in-character intro as ${c.charName || "KITT"}.`);
+    }
+
     function haversineKm(lat1, lon1, lat2, lon2) {
       const r = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
       const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
@@ -2086,7 +2206,7 @@
         ...history.slice(-12),
         { role: "user", parts }
       ];
-      const sysText = SYSTEM_PROMPT + (c.voiceStyle === "jarvis" ? " Lean slightly into calm, dry, clever British JARVIS warmth—natural and effortless, never theatrical." : "") + getGpsPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+      const sysText = buildSystemPrompt(c);
       const wantsSearch = !liveCtx && (input.blob || /\b(near me|nearby|closest|nearest|around here|local|where am i|traffic|restaurants|coffee|gas|petrol|directions|distance|how far|news|today|latest|current|price|score|weather|who|what|when)\b/i.test(input.text || ""));
 
       let res = null;
@@ -2204,7 +2324,7 @@
             model: "gpt-4o-mini-tts",
             voice,
             input: text,
-            instructions: prof.cue || "Speak with clear, expressive, stylish character poise.",
+            instructions: c.voiceCue || prof.cue || "Speak with clear, expressive, stylish character poise.",
             response_format: "mp3"
           })
         });
@@ -2238,11 +2358,11 @@
       } else if (svc === "openai") {
         ok = await speakWithOpenAiTts(text, c, myGen);
       } else if (svc === "gemini") {
-        if (c.geminiKey) ok = await speakWithGeminiTts(text, c.geminiKey, prof.gemini, prof.style, myGen, prof.cue);
+        if (c.geminiKey) ok = await speakWithGeminiTts(text, c.geminiKey, prof.gemini, prof.style, myGen, c.voiceCue || prof.cue);
       }
       if (!ok && svc !== "device" && myGen === speakGen) {
         if (svc !== "gemini" && c.geminiKey) {
-          ok = await speakWithGeminiTts(text, c.geminiKey, prof.gemini, prof.style, myGen, prof.cue);
+          ok = await speakWithGeminiTts(text, c.geminiKey, prof.gemini, prof.style, myGen, c.voiceCue || prof.cue);
         }
         if (!ok && svc !== "openai" && c.openaiKey) {
           ok = await speakWithOpenAiTts(text, c, myGen);
@@ -2376,7 +2496,7 @@
       }
 
       const msgs = [
-        { role: "system", content: SYSTEM_PROMPT + getGpsPromptContext() + " Current local time: " + new Date().toLocaleString() + "." },
+        { role: "system", content: buildSystemPrompt(c) },
         ...history.slice(-12).map(m => ({ role: m.role === "model" ? "assistant" : m.role, content: m.parts?.[0]?.text || m.content })),
         { role: "user", content: userText }
       ];
