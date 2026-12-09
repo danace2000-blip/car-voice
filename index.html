@@ -485,6 +485,16 @@
       </div>
 
       <div>
+        <label>Long-Term Memory &amp; Previous Interactions</label>
+        <div class="row" style="margin-bottom:6px;">
+          <button type="button" id="btnMemToggle" onclick="toggleMemoryEnabled()">Memory: ON</button>
+          <button type="button" onclick="clearLongTermMemory()">Clear Memory</button>
+        </div>
+        <textarea id="txtMemoryNotes" rows="4" placeholder="Remembered facts, preferences &amp; past session highlights appear here automatically (or add your own, one per line)..." oninput="onMemoryNotesEdited()" onchange="onMemoryNotesEdited()"></textarea>
+        <div id="memSummaryHint" style="font-size:0.74rem;color:var(--muted);margin-top:4px;">Remembers previous chats and key facts across reloads.</div>
+      </div>
+
+      <div>
         <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
         <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
           oninput="document.getElementById('lblDelay').textContent=this.value"
@@ -661,6 +671,9 @@
     let lastGeoAt = 0;
     let lastGeoLat = 0;
     let lastGeoLon = 0;
+    let memoryEnabled = cfg.memoryEnabled !== false;
+    let memoryFacts = [];
+    let sessionSummary = "";
     const initCharPreset = CHAR_PRESETS[cfg.charPreset] ? cfg.charPreset : (cfg.charPreset === "custom" ? "custom" : "kitt");
     const initCharDef = CHAR_PRESETS[initCharPreset] || CHAR_PRESETS.kitt;
     document.getElementById("selCharPreset").value = initCharPreset;
@@ -720,6 +733,7 @@
         delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10),
         gpsEnabled: gpsEnabled,
         lastGps: gpsState,
+        memoryEnabled: memoryEnabled,
         theme: 0
       };
       localStorage.setItem("car_voice_cfg", JSON.stringify(next));
@@ -795,8 +809,225 @@
       }
     }
 
+    const HIST_STORE_KEY = "car_voice_history_v1";
+    const MEM_STORE_KEY = "car_voice_memory_v1";
+    const SUM_STORE_KEY = "car_voice_summary_v1";
+
+    function loadPersistentMemory() {
+      try {
+        const rawH = JSON.parse(localStorage.getItem(HIST_STORE_KEY) || "[]");
+        if (Array.isArray(rawH)) {
+          history = rawH
+            .map(m => ({
+              role: (m && m.role === "model") ? "model" : "user",
+              text: String((m && (m.text || m.content || (m.parts && m.parts[0] && m.parts[0].text))) || "").trim(),
+              ts: (m && m.ts) || Date.now()
+            }))
+            .filter(m => m.text)
+            .slice(-60);
+        }
+      } catch { history = []; }
+      try {
+        const rawM = JSON.parse(localStorage.getItem(MEM_STORE_KEY) || "[]");
+        if (Array.isArray(rawM)) {
+          memoryFacts = rawM.map(x => String(x || "").trim()).filter(Boolean).slice(0, 30);
+        }
+      } catch { memoryFacts = []; }
+      try {
+        sessionSummary = String(localStorage.getItem(SUM_STORE_KEY) || "").trim();
+      } catch { sessionSummary = ""; }
+      renderMemoryUi();
+      const log = document.getElementById("chatLog");
+      if (log && history.length) {
+        log.innerHTML = "";
+        const dSys = document.createElement("div");
+        dSys.className = "msg system";
+        dSys.textContent = `Restored ${history.length} previous messages.`;
+        log.appendChild(dSys);
+        for (const m of history.slice(-24)) {
+          addMsg(m.role === "model" ? "assistant" : "user", m.text);
+        }
+      }
+    }
+
+    function saveHistoryStore() {
+      try {
+        localStorage.setItem(HIST_STORE_KEY, JSON.stringify(history.slice(-60)));
+      } catch {}
+    }
+
+    function saveMemoryStore() {
+      try {
+        localStorage.setItem(MEM_STORE_KEY, JSON.stringify(memoryFacts.slice(0, 30)));
+        localStorage.setItem(SUM_STORE_KEY, String(sessionSummary || "").slice(0, 1200));
+      } catch {}
+    }
+
+    function renderMemoryUi() {
+      const btn = document.getElementById("btnMemToggle");
+      if (btn) btn.textContent = memoryEnabled ? "Memory: ON" : "Memory: OFF";
+      const ta = document.getElementById("txtMemoryNotes");
+      if (ta && document.activeElement !== ta) {
+        ta.value = memoryFacts.join("\n");
+      }
+      const hint = document.getElementById("memSummaryHint");
+      if (hint) {
+        if (!memoryEnabled) {
+          hint.textContent = "Long-term memory paused (recent turns still work in session).";
+        } else if (sessionSummary) {
+          hint.textContent = `Remembered ${memoryFacts.length} facts • Earlier context: ${sessionSummary.slice(0, 140)}`;
+        } else {
+          hint.textContent = `Remembered ${memoryFacts.length} facts across sessions.`;
+        }
+      }
+    }
+
+    function toggleMemoryEnabled() {
+      memoryEnabled = !memoryEnabled;
+      saveCfg();
+      renderMemoryUi();
+    }
+
+    function onMemoryNotesEdited() {
+      const ta = document.getElementById("txtMemoryNotes");
+      if (!ta) return;
+      memoryFacts = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 30);
+      saveMemoryStore();
+      renderMemoryUi();
+    }
+
+    function clearLongTermMemory() {
+      if (!confirm("Clear all remembered facts and previous session summaries?")) return;
+      memoryFacts = [];
+      sessionSummary = "";
+      localStorage.removeItem(MEM_STORE_KEY);
+      localStorage.removeItem(SUM_STORE_KEY);
+      renderMemoryUi();
+      addMsg("system", "Long-term memory cleared.");
+    }
+
+    function appendHistoryTurn(role, text) {
+      const clean = String(text || "").trim().slice(0, 1000);
+      if (!clean) return -1;
+      history.push({ role: role === "model" || role === "assistant" ? "model" : "user", text: clean, ts: Date.now() });
+      if (history.length > 60) {
+        history = history.slice(-60);
+      }
+      saveHistoryStore();
+      return history.length - 1;
+    }
+
+    function addUniqueMemoryFact(fact) {
+      const clean = String(fact || "").replace(/^[-•*\s]+/, "").trim().slice(0, 160);
+      if (!clean || clean.length < 4) return false;
+      const low = clean.toLowerCase();
+      if (memoryFacts.some(f => f.toLowerCase() === low)) return false;
+      memoryFacts.push(clean);
+      if (memoryFacts.length > 30) memoryFacts = memoryFacts.slice(-30);
+      return true;
+    }
+
+    function quickExtractMemory(text) {
+      if (!memoryEnabled || !text) return;
+      const t = text.trim();
+      let changed = false;
+      const explicit = t.match(/\b(?:remember(?:\s+that)?|don'?t\s+forget(?:\s+that)?)\s+(.{4,120})/i);
+      if (explicit && addUniqueMemoryFact(explicit[1])) changed = true;
+      const myInfo = t.match(/\b(my\s+(?:name|car|truck|wife|husband|partner|kid|dog|job|work|favorite|favourite|commute)\s+(?:is|'s)\s+[^.!?]{2,80})/i);
+      if (myInfo && addUniqueMemoryFact(myInfo[1])) changed = true;
+      const liveIn = t.match(/\b(i\s+(?:live|work|drive|am from)\s+[^.!?]{2,70})/i);
+      if (liveIn && addUniqueMemoryFact(liveIn[1])) changed = true;
+      if (changed) {
+        saveMemoryStore();
+        renderMemoryUi();
+      }
+    }
+
+    async function extractMemoryInBackground(c, input, reply, userTurnIdx) {
+      if (!memoryEnabled || (!c.geminiKey && !c.openaiKey)) return;
+      try {
+        const promptTxt =
+          "Extract durable personal facts, user preferences, vehicle/location/family info, or key ongoing topics to remember for future conversations. " +
+          "Return ONLY compact JSON: {\"heard\":\"short transcript if audio else empty\",\"add_facts\":[\"short fact\"],\"summary\":\"1-sentence rolling memory of recent topics\"}.\n" +
+          `Existing facts: ${JSON.stringify(memoryFacts.slice(-15))}\n` +
+          `Previous summary: ${sessionSummary || "(none)"}\n` +
+          (input.text ? `User said: ${input.text}\n` : "User sent voice audio (transcribe briefly into 'heard').\n") +
+          `Assistant replied: ${reply}`;
+
+        let rawJson = "";
+        if (c.geminiKey) {
+          const parts = [];
+          if (input.blob) {
+            const b64 = await blobToBase64(input.blob);
+            const mime = (input.blob.type || "audio/mp4").split(";")[0];
+            parts.push({ inlineData: { mimeType: mime, data: b64 } });
+          }
+          parts.push({ text: promptTxt });
+          const r = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(c.geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts }],
+                generationConfig: { temperature: 0.2, maxOutputTokens: 220, responseMimeType: "application/json" }
+              })
+            }
+          );
+          if (r.ok) {
+            const d = await r.json();
+            rawJson = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+          }
+        } else if (c.openaiKey) {
+          const r = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${c.openaiKey}` },
+            body: JSON.stringify({
+              model: "gpt-4o-mini",
+              messages: [{ role: "user", content: promptTxt }],
+              temperature: 0.2,
+              max_tokens: 220,
+              response_format: { type: "json_object" }
+            })
+          });
+          if (r.ok) {
+            const d = await r.json();
+            rawJson = d.choices?.[0]?.message?.content || "";
+          }
+        }
+        if (!rawJson) return;
+        const m = rawJson.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(m ? m[0] : rawJson);
+        let dirty = false;
+        if (parsed.heard && userTurnIdx >= 0 && history[userTurnIdx]) {
+          const heard = String(parsed.heard).trim().slice(0, 400);
+          if (heard) {
+            history[userTurnIdx].text = heard;
+            saveHistoryStore();
+          }
+        }
+        if (Array.isArray(parsed.add_facts)) {
+          for (const f of parsed.add_facts) {
+            if (addUniqueMemoryFact(f)) dirty = true;
+          }
+        }
+        if (parsed.summary && typeof parsed.summary === "string") {
+          const sClean = parsed.summary.trim().slice(0, 600);
+          if (sClean && sClean !== sessionSummary) {
+            sessionSummary = sClean;
+            dirty = true;
+          }
+        }
+        if (dirty) {
+          saveMemoryStore();
+          renderMemoryUi();
+        }
+      } catch {}
+    }
+
     function clearChat() {
       history = [];
+      localStorage.removeItem(HIST_STORE_KEY);
       document.getElementById("chatLog").innerHTML = "";
       const cap = document.getElementById("fsCaption");
       if (cap) cap.textContent = "Conversation reset — speak anytime.";
@@ -821,16 +1052,21 @@
         } catch {}
         await ensureListeningReady();
       }
-      addMsg("system", "Reset complete — conversation, audio, and mic refreshed.");
+      addMsg("system", "Reset complete — chat cleared (long-term memory kept).");
       resetFsHudTimer();
     }
 
     function factoryResetApp() {
-      if (!confirm("Reset all saved settings, character edits, and API keys back to defaults?")) return;
+      if (!confirm("Reset all saved settings, character edits, memory, and API keys back to defaults?")) return;
       interruptPlayback();
       localStorage.removeItem("car_voice_cfg");
+      localStorage.removeItem(HIST_STORE_KEY);
+      localStorage.removeItem(MEM_STORE_KEY);
+      localStorage.removeItem(SUM_STORE_KEY);
       location.reload();
     }
+
+    loadPersistentMemory();
 
     function setKitt(state, l, c, r, immediate = false) {
       const prevState = kittState;
@@ -1990,12 +2226,25 @@
       addMsg("system", "Reset character back to " + document.getElementById("inpCharName").value + ".");
     }
 
+    function getMemoryPromptContext() {
+      if (!memoryEnabled) return "";
+      const parts = [];
+      if (memoryFacts.length) {
+        parts.push("Remembered facts about the user: " + memoryFacts.map(f => "- " + f).join(" "));
+      }
+      if (sessionSummary) {
+        parts.push("Previous interaction summary: " + sessionSummary);
+      }
+      if (!parts.length) return "";
+      return " LONG-TERM MEMORY (" + parts.join(" | ") + ") — Use these memories naturally when relevant like a friend who remembers previous drives and conversations.";
+    }
+
     function buildSystemPrompt(c) {
       const name = (c.charName || "KITT").trim();
       const base = (c.charPrompt || SYSTEM_PROMPT).trim();
       const hasName = base.toLowerCase().includes(name.toLowerCase());
       const prefix = hasName ? base : `Your name is ${name}. ${base}`;
-      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getMemoryPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
     }
 
     async function testCharacterSample() {
@@ -2241,7 +2490,10 @@
       }
 
       const contents = [
-        ...history.slice(-12),
+        ...history.slice(-24).map(m => ({
+          role: m.role === "assistant" ? "model" : (m.role || "user"),
+          parts: m.parts || [{ text: m.text || m.content || "" }]
+        })),
         { role: "user", parts }
       ];
       const sysText = buildSystemPrompt(c);
@@ -2282,14 +2534,17 @@
       const reply = cleanSpeechText(rawReply);
       if (!reply) throw new Error("Empty response from Gemini.");
 
-      history.push({ role: "user", parts: [{ text: input.text || "(spoken question)" }] });
-      history.push({ role: "model", parts: [{ text: reply }] });
+      if (input.text) quickExtractMemory(input.text);
+      const userTurnIdx = appendHistoryTurn("user", input.text || "(spoken question)");
+      appendHistoryTurn("model", reply);
       addMsg("assistant", reply);
 
       // Try Gemini Neural TTS first, fall back cleanly to OpenAI (if key present) or tuned iOS voice
       const myGen = ++speakGen;
       const spokenText = normalizeSpeechText(reply);
+      const memTask = extractMemoryInBackground(c, input, reply, userTurnIdx);
       await speakConfiguredReply(spokenText, c, myGen);
+      await memTask.catch(() => {});
     }
 
     async function speakWithElevenLabs(text, c, myGen = speakGen) {
@@ -2535,7 +2790,7 @@
 
       const msgs = [
         { role: "system", content: buildSystemPrompt(c) },
-        ...history.slice(-12).map(m => ({ role: m.role === "model" ? "assistant" : m.role, content: m.parts?.[0]?.text || m.content })),
+        ...history.slice(-24).map(m => ({ role: m.role === "model" ? "assistant" : m.role, content: m.text || m.parts?.[0]?.text || m.content || "" })),
         { role: "user", content: userText }
       ];
 
@@ -2558,13 +2813,16 @@
       const reply = cleanSpeechText(chatData.choices?.[0]?.message?.content || "");
       if (!reply) throw new Error("Empty OpenAI reply.");
 
-      history.push({ role: "user", content: userText });
-      history.push({ role: "assistant", content: reply });
+      if (userText) quickExtractMemory(userText);
+      const userTurnIdx = appendHistoryTurn("user", userText);
+      appendHistoryTurn("model", reply);
       addMsg("assistant", reply);
 
       const myGen = ++speakGen;
       const spokenText = normalizeSpeechText(reply);
+      const memTask = extractMemoryInBackground(c, { text: userText }, reply, userTurnIdx);
       await speakConfiguredReply(spokenText, c, myGen);
+      await memTask.catch(() => {});
     }
 
     function isCarOrUsbLabel(lbl) {
