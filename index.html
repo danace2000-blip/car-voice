@@ -236,6 +236,7 @@
         <span id="fsStateBadge" class="badge">IDLE</span>
       </div>
       <div class="row" style="flex:0 0 auto;gap:6px;">
+        <button type="button" class="fs-pill-btn" onclick="resetSession()">Reset</button>
         <button type="button" class="fs-pill-btn" onclick="setFsHudOpen(false)">Hide</button>
         <button type="button" class="fs-pill-btn" onclick="toggleFullscreenKitt(false)">Setup / Chat</button>
       </div>
@@ -273,6 +274,7 @@
     <button id="btnMute" onclick="toggleMute()">Mute Mic</button>
     <button id="btnPtt" onclick="toggleTalkMode()">Mode: Hands-Free</button>
     <button type="button" onclick="toggleFullscreenKitt(true, false)" style="background:#1a0c0c;border-color:#5a1d1d;">Graphic Only</button>
+    <button type="button" onclick="resetSession()">Reset</button>
   </div>
   <div class="row" style="align-items:center;">
     <select id="selVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;">
@@ -493,6 +495,10 @@
         <button type="button" onclick="sendCydCmd('UI:CONNECT')">Show CYD Pair Screen</button>
         <button type="button" onclick="sendCydCmd('UI:VOICE_SELECT')">CYD Voice Selector</button>
         <button type="button" onclick="clearChat()">Clear History</button>
+      </div>
+      <div class="row">
+        <button type="button" onclick="resetSession()">Reset Voice &amp; Chat</button>
+        <button type="button" onclick="factoryResetApp()" style="background:#2b0b0b;border-color:#8a2323;color:#ff9b9b;">Reset All Settings</button>
       </div>
     </div>
   </details>
@@ -792,6 +798,38 @@
     function clearChat() {
       history = [];
       document.getElementById("chatLog").innerHTML = "";
+      const cap = document.getElementById("fsCaption");
+      if (cap) cap.textContent = "Conversation reset — speak anytime.";
+    }
+
+    async function resetSession() {
+      unlockIosAudioSync();
+      interruptPlayback();
+      clearChat();
+      muted = false;
+      pttRecording = false;
+      document.getElementById("btnMute").textContent = "Mute Mic";
+      geminiTtsBackoffUntil = 0;
+      for (const k of Object.keys(geminiTtsModelBackoff)) geminiTtsModelBackoff[k] = 0;
+      if (useSpeechRecMode) stopPhoneSpeechRec();
+      setKitt("I", 0, 0, 0, true);
+      updateBadges();
+      if (started && !pttMode) {
+        try {
+          if (useSpeechRecMode) startPhoneSpeechRec();
+          else await switchPhoneMicStream();
+        } catch {}
+        await ensureListeningReady();
+      }
+      addMsg("system", "Reset complete — conversation, audio, and mic refreshed.");
+      resetFsHudTimer();
+    }
+
+    function factoryResetApp() {
+      if (!confirm("Reset all saved settings, character edits, and API keys back to defaults?")) return;
+      interruptPlayback();
+      localStorage.removeItem("car_voice_cfg");
+      location.reload();
     }
 
     function setKitt(state, l, c, r, immediate = false) {
