@@ -10,6 +10,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <title>KITT Voice — iPhone Display</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://www.youtube.com/iframe_api" async></script>
   <style>
     :root {
       --bg: #070709;
@@ -76,7 +77,33 @@
     }
     .fs-hud-top, .fs-hud-bottom { display: none; }
     body.fs-kitt { overflow: hidden; padding: 0; background: #000; }
-    body.fs-kitt > :not(#kittCard) { display: none !important; }
+    body.fs-kitt > :not(#kittCard):not(#ytDock) { display: none !important; }
+    body.fs-kitt #ytDock:not(.yt-hud-show) {
+      position: fixed !important;
+      left: -10px !important;
+      top: -10px !important;
+      width: 2px !important;
+      height: 2px !important;
+      opacity: 0.01 !important;
+      pointer-events: none !important;
+      overflow: hidden !important;
+      border: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+    body.fs-kitt.fs-hud-open #ytDock.yt-hud-show {
+      display: flex !important;
+      position: fixed !important;
+      left: 12px !important;
+      right: 12px !important;
+      top: 66px !important;
+      z-index: 10002 !important;
+      max-height: 44dvh;
+      overflow-y: auto;
+      background: rgba(10, 12, 18, 0.94) !important;
+      border-color: #4d1919 !important;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.78);
+    }
     body.fs-kitt .kitt-card {
       position: fixed;
       inset: 0;
@@ -214,6 +241,54 @@
     }
     summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; color: #d6daea; }
     .cfg { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .yt-dock {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .yt-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .yt-player-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border: 1px solid #2b1818;
+      border-radius: 10px;
+      overflow: hidden;
+      display: none;
+    }
+    .yt-player-wrap.active { display: block; }
+    .yt-player-wrap iframe, .yt-player-wrap #ytPlayerEl {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+    .yt-status { font-size: 0.78rem; color: var(--muted); }
+    .yt-status.ok { color: #67e08f; }
+    .yt-status.warn { color: #ffd055; }
+    .game-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .game-pills button { padding: 9px 6px; font-size: 0.8rem; }
+    .game-active-box {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px;
+      border-radius: 10px;
+      background: #170e10;
+      border: 1px solid #4d1c20;
+    }
+    .game-active-box.active { display: flex; }
     label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
     .composer { display: flex; gap: 8px; }
     .composer input { flex: 1; }
@@ -237,6 +312,7 @@
       <div class="row" style="flex:0 0 auto;gap:6px;">
         <span id="fsStateBadge" class="badge">IDLE</span>
         <span id="fsSpeakerBadge" class="badge">Speaker: --</span>
+        <span id="fsGameBadge" class="badge" style="display:none;">Game</span>
       </div>
       <div class="row" style="flex:0 0 auto;gap:6px;">
         <button type="button" class="fs-pill-btn" onclick="resetSession()">Reset</button>
@@ -262,6 +338,11 @@
           <option value="Zephyr">Zephyr — Neon Spark (Bright Crisp)</option>
         </select>
         <button type="button" class="fs-pill-btn" onclick="speakPhoneVoiceSample()">Test</button>
+      </div>
+      <div id="fsExtraRow" class="row" style="gap:6px;">
+        <button type="button" id="fsBtnMusic" class="fs-pill-btn" onclick="onFsMusicBtn()">YouTube Music</button>
+        <button type="button" id="fsBtnMusicStop" class="fs-pill-btn" onclick="ytStop()" style="display:none;">Stop YT</button>
+        <button type="button" id="fsBtnGame" class="fs-pill-btn" onclick="onFsGameBtn()">Play Trivia</button>
       </div>
       <button id="fsMainBtn" type="button" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
     </div>
@@ -295,6 +376,64 @@
     <button type="button" onclick="speakPhoneVoiceSample()" style="flex:1;">Test Voice</button>
   </div>
   <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Algenib — KITT Classic</div>
+
+  <div id="ytDock" class="yt-dock" onclick="resetFsHudTimer()" oninput="resetFsHudTimer()">
+    <div class="yt-head">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <strong style="font-size:0.9rem;color:#eef0f6;">YouTube Music</strong>
+        <span id="ytTrackBadge" class="badge">Idle</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" id="btnYtPlayPause" class="fs-pill-btn" onclick="ytTogglePlayPause()">Pause</button>
+        <button type="button" id="btnYtNext" class="fs-pill-btn" onclick="ytNextTrack()">Next</button>
+        <button type="button" id="btnYtStop" class="fs-pill-btn" onclick="ytStop()">Stop</button>
+      </div>
+    </div>
+    <form class="row" onsubmit="event.preventDefault();playYouTubeInput();">
+      <input id="inpYtQuery" placeholder="Song, artist, or YouTube URL (or ask KITT)..." autocomplete="off" style="flex:3;" />
+      <button type="submit" style="flex:1;background:#a91009;border-color:#e82319;">Play</button>
+    </form>
+    <div class="row">
+      <button type="button" class="fs-pill-btn" onclick="playYouTubeQuery('Knight Rider original theme song')">Knight Rider</button>
+      <button type="button" class="fs-pill-btn" onclick="playYouTubeQuery('80s synthwave driving music mix')">80s Synthwave</button>
+      <button type="button" class="fs-pill-btn" onclick="playYouTubeQuery('chill lo-fi driving beats')">Lo-Fi Drive</button>
+    </div>
+    <div id="ytPlayerWrap" class="yt-player-wrap"><div id="ytPlayerEl"></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div id="ytStatus" class="yt-status">Say "Play [song] on YouTube" or type a track above.</div>
+      <a id="lnkOpenYt" href="https://m.youtube.com" target="_blank" rel="noopener" style="font-size:0.76rem;color:#ff8c64;text-decoration:none;display:none;">Open in YouTube ↗</a>
+    </div>
+  </div>
+
+  <details id="gamesPanel">
+    <summary style="display:flex;justify-content:space-between;align-items:center;">
+      <span>Voice Games (Trivia, 20Q, Word Chain, Riddles)</span>
+      <span id="gameScoreBadge" class="badge">Idle</span>
+    </summary>
+    <div class="cfg">
+      <div class="game-pills">
+        <button type="button" onclick="startGame('trivia')">Trivia</button>
+        <button type="button" onclick="startGame('20q')">20 Questions</button>
+        <button type="button" onclick="startGame('wordchain')">Word Chain</button>
+        <button type="button" onclick="startGame('riddle')">Riddles</button>
+        <button type="button" onclick="startGame('math')">Speed Math</button>
+        <button type="button" onclick="startGame('story')">Co-Op Story</button>
+      </div>
+      <div id="gameActiveBox" class="game-active-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <strong id="lblGameTitle" style="font-size:0.88rem;color:#ff8c64;">Trivia Challenge</strong>
+          <span id="lblGameScore" style="font-size:0.82rem;color:#dce2f0;">Round 1 • You 0 — 0 KITT</span>
+        </div>
+        <div class="row">
+          <button type="button" onclick="bumpGameScore('player')">+1 My Point</button>
+          <button type="button" onclick="submitUserText('Give me a hint for this round.')">Hint</button>
+          <button type="button" onclick="submitUserText('Next round or next question.')">Next</button>
+          <button type="button" onclick="stopGame(true)" style="background:#2b0b0b;border-color:#8a2323;color:#ff9b9b;">Stop</button>
+        </div>
+      </div>
+      <div style="font-size:0.76rem;color:var(--muted);">Play hands-free while driving — tap a mode above or say "Let's play Trivia" / "Play 20 Questions".</div>
+    </div>
+  </details>
 
   <details open>
     <summary>Phone &amp; Car Audio (Input + Output)</summary>
@@ -537,6 +676,11 @@
       </div>
 
       <div>
+        <label>YouTube Data API Key (Optional Backup)</label>
+        <input id="inpYtKey" type="password" placeholder="Optional AIza... (built-in search works without key)" onchange="saveCfg()" />
+      </div>
+
+      <div>
         <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
         <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
           oninput="document.getElementById('lblDelay').textContent=this.value"
@@ -702,6 +846,7 @@
     document.getElementById("inpCartesiaCustom").value = cfg.cartesiaCustom || "";
     document.getElementById("inpOpenaiKey").value = cfg.openaiKey || "";
     document.getElementById("selOpenaiVoice").value = cfg.openaiVoice || "onyx";
+    if (document.getElementById("inpYtKey")) document.getElementById("inpYtKey").value = cfg.ytKey || "";
     document.getElementById("rngDelay").value = cfg.delayMs ?? 0;
     document.getElementById("lblDelay").textContent = cfg.delayMs ?? 0;
     const initThresh = Math.max(0.008, Math.min(0.120, parseFloat(cfg.micThresh ?? 0.028) || 0.028));
@@ -780,6 +925,7 @@
         cartesiaCustom: document.getElementById("inpCartesiaCustom").value.trim(),
         openaiKey: document.getElementById("inpOpenaiKey").value.trim(),
         openaiVoice: document.getElementById("selOpenaiVoice").value,
+        ytKey: document.getElementById("inpYtKey") ? document.getElementById("inpYtKey").value.trim() : "",
         phoneAudioIn: document.getElementById("selPhoneAudioIn").value || savedAudioInId || "",
         phoneAudioOut: document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "",
         iosVoiceUri: document.getElementById("selIosVoice") ? document.getElementById("selIosVoice").value : (savedIosVoiceUri || ""),
@@ -1491,6 +1637,8 @@
     async function resetSession() {
       unlockIosAudioSync();
       interruptPlayback();
+      if (typeof stopGame === "function") stopGame(false);
+      if (typeof ytStop === "function" && ytState && ytState.active) ytStop();
       clearChat();
       muted = false;
       pttRecording = false;
@@ -1603,13 +1751,19 @@
       if (isFullscreenKitt && document.body.classList.contains("fs-hud-open")) {
         fsHudTimer = setTimeout(() => {
           fsHudTimer = null;
-          if (isFullscreenKitt) document.body.classList.remove("fs-hud-open");
+          if (isFullscreenKitt) {
+            document.body.classList.remove("fs-hud-open");
+            const yd = document.getElementById("ytDock");
+            if (yd) yd.classList.remove("yt-hud-show");
+          }
         }, 7000);
       }
     }
 
     function setFsHudOpen(open) {
       document.body.classList.toggle("fs-hud-open", !!open);
+      const yd = document.getElementById("ytDock");
+      if (yd && !open) yd.classList.remove("yt-hud-show");
       if (open) resetFsHudTimer();
       else if (fsHudTimer) { clearTimeout(fsHudTimer); fsHudTimer = null; }
     }
@@ -2535,6 +2689,12 @@
         return;
       }
 
+      if (typeof ytState !== "undefined" && ytState.playing) {
+        ytPause();
+        addMsg("system", "Paused YouTube — listening.");
+        return;
+      }
+
       if (pttMode) {
         if (!pttRecording) {
           pttRecording = true;
@@ -2561,6 +2721,7 @@
 
     function toggleMute() {
       muted = !muted;
+      if (!muted) ytPausedMic = false;
       if (muted && busy) interruptPlayback();
       if (muted && useSpeechRecMode) stopPhoneSpeechRec();
       if (!busy) setKitt(muted ? "M" : "I", 0, 0, 0, true);
@@ -2695,6 +2856,8 @@
       setKitt("T", 0, 180, 0, true);
 
       try {
+        const handled = await handleLocalMediaOrGameCommand(clean);
+        if (handled) return;
         const c = saveCfg();
         if (c.provider === "openai") {
           await runOpenAiPipeline({ text: clean }, c);
@@ -2784,12 +2947,599 @@
       return parts.length ? " " + parts.join(" ") : "";
     }
 
+    // ========================================================
+    // Voice Games & YouTube Music Engine
+    // ========================================================
+    const GAME_MODES = {
+      trivia:    { title: "Trivia Challenge", kick: "Start Round 1 of Trivia Challenge right now: ask one crisp, fun multiple-choice or direct question and keep score." },
+      "20q":     { title: "20 Questions",     kick: "Start a game of 20 Questions: think of a specific famous person, car, movie, or object (don't name it yet!) and tell me Round 1 starts with my first yes/no question." },
+      wordchain: { title: "Word Chain",       kick: "Start Word Chain: pick an opening word and tell me I have to say a word starting with its last letter." },
+      riddle:    { title: "Riddle Master",    kick: "Start Riddle Master Round 1: give me one clever spoken riddle right now." },
+      math:      { title: "Speed Math",       kick: "Start Speed Math Round 1: give me one quick mental math problem to solve while driving." },
+      story:     { title: "Co-Op Story",      kick: "Start a Co-Op Story: set a punchy 2-sentence opening scene and pass the mic to me for the next twist." }
+    };
+
+    let activeGame = { active: false, mode: "", topic: "", round: 1, playerScore: 0, kittScore: 0 };
+
+    function normalizeGameMode(raw) {
+      const s = String(raw || "").toLowerCase().trim();
+      if (/20|twenty/.test(s)) return "20q";
+      if (/chain|word/.test(s)) return "wordchain";
+      if (/riddle/.test(s)) return "riddle";
+      if (/math|number|calc/.test(s)) return "math";
+      if (/story/.test(s)) return "story";
+      return "trivia";
+    }
+
+    function renderGameUi() {
+      const badge = document.getElementById("gameScoreBadge");
+      const box = document.getElementById("gameActiveBox");
+      const ttl = document.getElementById("lblGameTitle");
+      const sc = document.getElementById("lblGameScore");
+      const fsB = document.getElementById("fsGameBadge");
+      const fsBtn = document.getElementById("fsBtnGame");
+
+      if (!activeGame.active) {
+        if (badge) { badge.textContent = "Idle"; badge.className = "badge"; }
+        if (box) box.classList.remove("active");
+        if (fsB) fsB.style.display = "none";
+        if (fsBtn) fsBtn.textContent = "Play Trivia";
+        return;
+      }
+
+      const meta = GAME_MODES[activeGame.mode] || GAME_MODES.trivia;
+      const summary = `Rd ${activeGame.round} • You ${activeGame.playerScore}-${activeGame.kittScore} AI`;
+      if (badge) { badge.textContent = `${meta.title} (${activeGame.playerScore}-${activeGame.kittScore})`; badge.className = "badge ok"; }
+      if (box) box.classList.add("active");
+      if (ttl) ttl.textContent = meta.title + (activeGame.topic ? ` (${activeGame.topic})` : "");
+      if (sc) sc.textContent = `Round ${activeGame.round} • You ${activeGame.playerScore} — ${activeGame.kittScore} ${(document.getElementById("inpCharName")?.value || "KITT").trim()}`;
+      if (fsB) {
+        fsB.style.display = "inline-block";
+        fsB.textContent = `${meta.title.split(" ")[0]} ${activeGame.playerScore}-${activeGame.kittScore}`;
+        fsB.className = "badge ok";
+      }
+      if (fsBtn) fsBtn.textContent = `Stop Game (${summary})`;
+    }
+
+    function activateGameState(mode, topic = "") {
+      const m = normalizeGameMode(mode);
+      activeGame = {
+        active: true,
+        mode: m,
+        topic: String(topic || "").trim().slice(0, 60),
+        round: 1,
+        playerScore: 0,
+        kittScore: 0
+      };
+      const panel = document.getElementById("gamesPanel");
+      if (panel && !isFullscreenKitt) panel.open = true;
+      renderGameUi();
+    }
+
+    async function startGame(mode = "trivia", topic = "", speakIntro = true) {
+      unlockIosAudioSync();
+      activateGameState(mode, topic);
+      const meta = GAME_MODES[activeGame.mode] || GAME_MODES.trivia;
+      addMsg("system", `Started game: ${meta.title}${activeGame.topic ? " (" + activeGame.topic + ")" : ""}`);
+      if (speakIntro) {
+        const topicCue = activeGame.topic ? ` Topic: ${activeGame.topic}.` : "";
+        await submitUserText(`${meta.kick}${topicCue}`);
+      }
+    }
+
+    function bumpGameScore(who = "player") {
+      if (!activeGame.active) return;
+      if (who === "kitt") activeGame.kittScore++;
+      else activeGame.playerScore++;
+      activeGame.round++;
+      renderGameUi();
+    }
+
+    function stopGame(announce = true) {
+      if (!activeGame.active) return;
+      const summary = `Final score — You ${activeGame.playerScore}, AI ${activeGame.kittScore}.`;
+      activeGame = { active: false, mode: "", topic: "", round: 1, playerScore: 0, kittScore: 0 };
+      renderGameUi();
+      if (announce) addMsg("system", `Game ended. ${summary}`);
+    }
+
+    function onFsGameBtn() {
+      resetFsHudTimer();
+      if (activeGame.active) stopGame(true);
+      else startGame("trivia", "", true);
+    }
+
+    let ytPlayer = null;
+    let ytApiReady = false;
+    let ytPausedMic = false;
+    let ytHudShow = false;
+    let ytState = { active: false, playing: false, query: "", queue: [], queueIdx: 0, track: null, pendingId: "" };
+
+    window.onYouTubeIframeAPIReady = () => {
+      ytApiReady = true;
+      if (ytState.pendingId) {
+        const id = ytState.pendingId;
+        ytState.pendingId = "";
+        ensureYtPlayer(id);
+      }
+    };
+
+    function setYtStatus(msg, cls = "") {
+      const el = document.getElementById("ytStatus");
+      if (el) {
+        el.textContent = msg;
+        el.className = "yt-status" + (cls ? " " + cls : "");
+      }
+    }
+
+    function pauseMicForMusic() {
+      if (started && !muted) {
+        ytPausedMic = true;
+        muted = true;
+        if (useSpeechRecMode) stopPhoneSpeechRec();
+        if (micStream) micStream.getAudioTracks().forEach(t => { t.enabled = false; });
+        const bm = document.getElementById("btnMute");
+        if (bm) bm.textContent = "Unmute Mic";
+        if (!busy) setKitt("M", 0, 0, 0, true);
+        updateBadges();
+        setListenStatus("Music playing — tap HUD or Pause YT to talk", "ok");
+      }
+    }
+
+    function resumeMicIfPausedForMusic() {
+      if (ytPausedMic) {
+        ytPausedMic = false;
+        muted = false;
+        const bm = document.getElementById("btnMute");
+        if (bm) bm.textContent = "Mute Mic";
+        if (!busy) setKitt("I", 0, 0, 0, true);
+        updateBadges();
+        ensureListeningReady();
+      }
+    }
+
+    function renderYtUi() {
+      const badge = document.getElementById("ytTrackBadge");
+      const wrap = document.getElementById("ytPlayerWrap");
+      const btnPP = document.getElementById("btnYtPlayPause");
+      const lnk = document.getElementById("lnkOpenYt");
+      const fsBtn = document.getElementById("fsBtnMusic");
+      const fsStop = document.getElementById("fsBtnMusicStop");
+      const dock = document.getElementById("ytDock");
+
+      if (wrap) wrap.classList.toggle("active", !!ytState.active);
+      if (dock) dock.classList.toggle("yt-hud-show", !!(isFullscreenKitt && ytHudShow && ytState.active));
+
+      if (!ytState.active || !ytState.track) {
+        if (badge) { badge.textContent = "Idle"; badge.className = "badge"; }
+        if (btnPP) btnPP.textContent = "Play";
+        if (lnk) lnk.style.display = ytState.query ? "inline" : "none";
+        if (fsBtn) fsBtn.textContent = "YouTube Music";
+        if (fsStop) fsStop.style.display = "none";
+        return;
+      }
+
+      if (badge) {
+        badge.textContent = ytState.playing ? "Playing" : "Paused";
+        badge.className = "badge " + (ytState.playing ? "ok" : "warn");
+      }
+      if (btnPP) btnPP.textContent = ytState.playing ? "Pause" : "Resume";
+      if (lnk) {
+        lnk.href = `https://m.youtube.com/watch?v=${encodeURIComponent(ytState.track.videoId)}`;
+        lnk.style.display = "inline";
+      }
+      if (fsStop) fsStop.style.display = "inline-block";
+      if (fsBtn) {
+        const shortTitle = (ytState.track.title || "Track").slice(0, 18);
+        fsBtn.textContent = ytState.playing ? `Pause: ${shortTitle}` : `Play: ${shortTitle}`;
+      }
+    }
+
+    function extractYouTubeVideoId(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      let m = s.match(/(?:youtube\.com\/watch\?(?:[^#\s]*&)?v=|youtu\.be\/|youtube\.com\/(?:shorts|embed|live)\/)([A-Za-z0-9_-]{11})/i);
+      if (m) return m[1];
+      if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+      return "";
+    }
+
+    async function searchYouTubeTracks(query, c) {
+      const cleanQ = String(query || "").trim();
+      if (!cleanQ) return [];
+      const directId = extractYouTubeVideoId(cleanQ);
+      if (directId) return [{ videoId: directId, title: cleanQ, author: "YouTube" }];
+
+      const out = [];
+      const pushUnique = (item) => {
+        if (!item || !item.videoId || !/^[A-Za-z0-9_-]{11}$/.test(item.videoId)) return;
+        if (out.some(x => x.videoId === item.videoId)) return;
+        out.push(item);
+      };
+
+      // 1. Optional user YouTube Data API v3 Key
+      if (c && c.ytKey) {
+        try {
+          const r = await fetch(
+            `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=6&q=${encodeURIComponent(cleanQ)}&key=${encodeURIComponent(c.ytKey)}`
+          );
+          if (r.ok) {
+            const d = await r.json();
+            for (const it of (d.items || [])) {
+              pushUnique({
+                videoId: it.id?.videoId,
+                title: it.snippet?.title || cleanQ,
+                author: it.snippet?.channelTitle || "YouTube"
+              });
+            }
+          }
+        } catch {}
+      }
+
+      // 2. Live CORS-enabled Piped Search API (verified HTTP 200, ACAO: *)
+      if (!out.length) {
+        try {
+          const ctrl = new AbortController();
+          const tmr = setTimeout(() => ctrl.abort(), 7000);
+          const r = await fetch(
+            `https://api.piped.private.coffee/search?q=${encodeURIComponent(cleanQ)}&filter=videos`,
+            { signal: ctrl.signal }
+          );
+          clearTimeout(tmr);
+          if (r.ok) {
+            const d = await r.json();
+            const streams = (d.items || []).filter(it => it.type === "stream" && it.url);
+            // Prefer standard tracks (>= 55s) over ultra-short clips
+            streams.sort((a, b) => {
+              const aShort = (a.duration > 0 && a.duration < 55) ? 1 : 0;
+              const bShort = (b.duration > 0 && b.duration < 55) ? 1 : 0;
+              return aShort - bShort;
+            });
+            for (const it of streams.slice(0, 8)) {
+              const m = String(it.url).match(/[?&]v=([A-Za-z0-9_-]{11})/);
+              if (m) {
+                pushUnique({
+                  videoId: m[1],
+                  title: it.title || cleanQ,
+                  author: it.uploaderName || "YouTube"
+                });
+              }
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Gemini Google Search grounding fallback if Gemini key is configured
+      if (!out.length && c && c.geminiKey) {
+        try {
+          const r = await callGeminiEndpoint("gemini-2.5-flash", c.geminiKey, {
+            contents: [{ role: "user", parts: [{ text: `Find an official YouTube watch URL (youtube.com/watch?v=...) for this song or video: ${cleanQ}. Reply only with the URL.` }] }],
+            tools: [{ google_search: {} }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 120 }
+          });
+          if (r.ok) {
+            const d = await r.json();
+            const chunks = d.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+            for (const ch of chunks) {
+              const id = extractYouTubeVideoId(ch.web?.uri || "");
+              if (id) pushUnique({ videoId: id, title: ch.web?.title || cleanQ, author: "YouTube" });
+            }
+            const txt = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(" ");
+            for (const m of txt.matchAll(/(?:youtube\.com\/watch\?(?:[^#\s]*&)?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/gi)) {
+              pushUnique({ videoId: m[1], title: cleanQ, author: "YouTube" });
+            }
+          }
+        } catch {}
+      }
+
+      return out;
+    }
+
+    function ensureYtPlayer(videoId) {
+      if (!videoId) return;
+      ytState.active = true;
+      renderYtUi();
+
+      if (window.YT && window.YT.Player) ytApiReady = true;
+      if (!ytApiReady) {
+        ytState.pendingId = videoId;
+        const host = document.getElementById("ytPlayerEl");
+        if (host && !host.querySelector("iframe")) {
+          // Wait briefly for YouTube IFrame API; if unavailable, load direct embed iframe cleanly
+          setTimeout(() => {
+            if (!ytApiReady && ytState.pendingId === videoId && ytState.active) {
+              const id = ytState.pendingId;
+              ytState.pendingId = "";
+              host.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+              ytState.playing = true;
+              pauseMicForMusic();
+              renderYtUi();
+            }
+          }, 2600);
+        }
+        return;
+      }
+
+      if (ytPlayer && typeof ytPlayer.loadVideoById === "function") {
+        try {
+          ytPlayer.loadVideoById({ videoId });
+          ytPlayer.playVideo();
+          return;
+        } catch {}
+      }
+
+      const wrap = document.getElementById("ytPlayerWrap");
+      if (wrap) wrap.innerHTML = '<div id="ytPlayerEl"></div>';
+
+      ytPlayer = new window.YT.Player("ytPlayerEl", {
+        width: "100%",
+        height: "100%",
+        videoId,
+        host: "https://www.youtube.com",
+        playerVars: {
+          playsinline: 1,
+          autoplay: 1,
+          controls: 1,
+          rel: 0,
+          modestbranding: 1,
+          origin: location.origin
+        },
+        events: {
+          onReady: (ev) => {
+            try { ev.target.playVideo(); } catch {}
+          },
+          onStateChange: (ev) => {
+            const PS = window.YT && window.YT.PlayerState;
+            if (!PS) return;
+            if (ev.data === PS.PLAYING) {
+              ytState.playing = true;
+              pauseMicForMusic();
+              if (ytState.track) setYtStatus(`Playing: ${ytState.track.title}`, "ok");
+              renderYtUi();
+            } else if (ev.data === PS.PAUSED) {
+              ytState.playing = false;
+              resumeMicIfPausedForMusic();
+              if (ytState.track) setYtStatus(`Paused: ${ytState.track.title}`, "warn");
+              renderYtUi();
+            } else if (ev.data === PS.ENDED) {
+              ytState.playing = false;
+              resumeMicIfPausedForMusic();
+              setYtStatus("Track ended — mic active.", "");
+              renderYtUi();
+            }
+          },
+          onError: () => {
+            if (ytState.queueIdx + 1 < ytState.queue.length) {
+              ytNextTrack(true);
+            } else {
+              ytState.playing = false;
+              resumeMicIfPausedForMusic();
+              setYtStatus("Track blocks embed playback — tap Open in YouTube.", "warn");
+              renderYtUi();
+            }
+          }
+        }
+      });
+    }
+
+    async function playYouTubeQuery(query) {
+      const q = String(query || "").trim();
+      if (!q) return false;
+      const inp = document.getElementById("inpYtQuery");
+      if (inp) inp.value = q;
+      ytState.query = q;
+      setYtStatus(`Searching YouTube for "${q}"...`, "warn");
+      const lnk = document.getElementById("lnkOpenYt");
+      if (lnk) {
+        lnk.href = `https://m.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+        lnk.style.display = "inline";
+      }
+
+      const c = saveCfg();
+      const results = await searchYouTubeTracks(q, c);
+      if (!results.length) {
+        setYtStatus("No embeddable video found — tap Open in YouTube.", "warn");
+        renderYtUi();
+        return false;
+      }
+
+      ytState.queue = results;
+      ytState.queueIdx = 0;
+      ytState.track = results[0];
+      ytState.active = true;
+      setYtStatus(`Loading: ${ytState.track.title} (${ytState.track.author})`, "ok");
+      addMsg("system", `YouTube: ${ytState.track.title}`);
+      ensureYtPlayer(ytState.track.videoId);
+      renderYtUi();
+      return true;
+    }
+
+    async function playYouTubeInput() {
+      unlockIosAudioSync();
+      const inp = document.getElementById("inpYtQuery");
+      const q = inp ? inp.value.trim() : "";
+      if (!q) return;
+      await playYouTubeQuery(q);
+    }
+
+    function ytPause() {
+      ytState.playing = false;
+      if (ytPlayer && typeof ytPlayer.pauseVideo === "function") {
+        try { ytPlayer.pauseVideo(); } catch {}
+      }
+      resumeMicIfPausedForMusic();
+      renderYtUi();
+    }
+
+    function ytResume() {
+      if (!ytState.active) return;
+      if (ytPlayer && typeof ytPlayer.playVideo === "function") {
+        try { ytPlayer.playVideo(); } catch {}
+      }
+      ytState.playing = true;
+      pauseMicForMusic();
+      renderYtUi();
+    }
+
+    function ytTogglePlayPause() {
+      if (!ytState.active) {
+        playYouTubeInput();
+        return;
+      }
+      if (ytState.playing) ytPause();
+      else ytResume();
+    }
+
+    function ytNextTrack(autoRetry = false) {
+      if (!ytState.queue.length) return;
+      if (ytState.queueIdx + 1 >= ytState.queue.length) {
+        if (!autoRetry) ytState.queueIdx = 0;
+        else return;
+      } else {
+        ytState.queueIdx++;
+      }
+      ytState.track = ytState.queue[ytState.queueIdx];
+      setYtStatus(`Loading next: ${ytState.track.title}`, "ok");
+      ensureYtPlayer(ytState.track.videoId);
+      renderYtUi();
+    }
+
+    function ytStop() {
+      ytState.playing = false;
+      ytState.active = false;
+      ytState.pendingId = "";
+      ytHudShow = false;
+      if (ytPlayer && typeof ytPlayer.stopVideo === "function") {
+        try { ytPlayer.stopVideo(); } catch {}
+      }
+      const wrap = document.getElementById("ytPlayerWrap");
+      if (wrap) wrap.innerHTML = '<div id="ytPlayerEl"></div>';
+      ytPlayer = null;
+      setYtStatus('YouTube stopped. Say "Play [song] on YouTube" anytime.', "");
+      resumeMicIfPausedForMusic();
+      renderYtUi();
+    }
+
+    function onFsMusicBtn() {
+      resetFsHudTimer();
+      if (!ytState.active) {
+        ytHudShow = !ytHudShow;
+        const dock = document.getElementById("ytDock");
+        if (dock) {
+          dock.classList.toggle("yt-hud-show", ytHudShow);
+          if (ytHudShow) {
+            dock.style.display = "";
+            setTimeout(() => { const q = document.getElementById("inpYtQuery"); if (q) q.focus(); }, 60);
+          }
+        }
+        return;
+      }
+      ytTogglePlayPause();
+    }
+
+    function getGameAndMediaPromptContext() {
+      const rules =
+        " INTERACTIVE TOOLS (append ONE bracketed tag ONLY at the very end when triggered, never read tags aloud): " +
+        "1) If the user asks to play a song, music, band, or video on YouTube, append [YT_PLAY: exact song and artist query]. " +
+        "2) If they ask to pause, resume, skip/next, or stop music/YouTube, append [YT_CONTROL: pause|resume|next|stop]. " +
+        "3) If they ask to start Trivia, 20 Questions, Word Chain, Riddles, Speed Math, or Co-Op Story, append [GAME_START: trivia|optional_topic] (modes: trivia, 20q, wordchain, riddle, math, story).";
+      if (!activeGame.active) return rules;
+      const meta = GAME_MODES[activeGame.mode] || GAME_MODES.trivia;
+      return rules +
+        ` ACTIVE GAME MODE: ${meta.title}${activeGame.topic ? " (" + activeGame.topic + ")" : ""}, Round ${activeGame.round}, Score You ${activeGame.playerScore} vs AI ${activeGame.kittScore}.` +
+        " Keep game turns punchy (2-3 spoken sentences), react playfully like a co-pilot hosting the game, judge answers fairly, and when someone clearly scores append [GAME_SCORE: player] or [GAME_SCORE: kitt]. If they ask to quit the game, append [GAME_STOP].";
+    }
+
+    function extractAndCleanActionTags(rawReply) {
+      let text = String(rawReply || "");
+      const actions = [];
+      text = text.replace(/\[(YT_PLAY|YT_CONTROL|GAME_START|GAME_SCORE|GAME_STOP)(?::\s*([^\]]*))?\]/gi, (_, cmd, arg) => {
+        actions.push({ cmd: cmd.toUpperCase(), arg: (arg || "").trim() });
+        return " ";
+      });
+      return { cleanText: cleanSpeechText(text), actions };
+    }
+
+    async function runDeferredMediaOrGameActions(actions) {
+      for (const act of (actions || [])) {
+        if (act.cmd === "GAME_START") {
+          const [mode, topic] = (act.arg || "trivia").split("|").map(x => x.trim());
+          activateGameState(mode || "trivia", topic || "");
+        } else if (act.cmd === "GAME_SCORE") {
+          bumpGameScore(/kitt|ai/i.test(act.arg) ? "kitt" : "player");
+        } else if (act.cmd === "GAME_STOP") {
+          stopGame(true);
+        } else if (act.cmd === "YT_CONTROL") {
+          const k = act.arg.toLowerCase();
+          if (/pause/.test(k)) ytPause();
+          else if (/resume|play|continue/.test(k)) ytResume();
+          else if (/next|skip/.test(k)) ytNextTrack();
+          else if (/stop|off|quit|end/.test(k)) ytStop();
+        } else if (act.cmd === "YT_PLAY" && act.arg) {
+          await playYouTubeQuery(act.arg);
+        }
+      }
+    }
+
+    async function handleLocalMediaOrGameCommand(text) {
+      const clean = String(text || "").trim();
+      if (!clean) return false;
+      const c = saveCfg();
+
+      if (/^(?:stop|turn\s+off|shut\s+off|end|quit)\s+(?:the\s+)?(?:music|youtube|song|track|audio)$/i.test(clean)) {
+        ytStop();
+        addMsg("assistant", "YouTube music stopped. Listening again.");
+        await speakConfiguredReply("YouTube stopped.", c, ++speakGen);
+        return true;
+      }
+      if (/^(?:pause|hold)\s+(?:the\s+)?(?:music|youtube|song|track)$/i.test(clean)) {
+        ytPause();
+        addMsg("assistant", "Music paused.");
+        return true;
+      }
+      if (/^(?:resume|unpause|continue)\s+(?:the\s+)?(?:music|youtube|song|track)$/i.test(clean)) {
+        ytResume();
+        addMsg("assistant", "Resuming music.");
+        return true;
+      }
+      if (/^(?:next|skip)\s+(?:song|track|music|video)$/i.test(clean)) {
+        ytNextTrack();
+        return true;
+      }
+      if (/^(?:stop|end|quit|exit)\s+(?:the\s+)?game$/i.test(clean)) {
+        const hadGame = activeGame.active;
+        const msg = hadGame ? `Game ended. Final score: You ${activeGame.playerScore}, AI ${activeGame.kittScore}.` : "No active game right now.";
+        stopGame(true);
+        addMsg("assistant", msg);
+        await speakConfiguredReply(msg, c, ++speakGen);
+        return true;
+      }
+
+      const directId = extractYouTubeVideoId(clean);
+      const ytCmd = clean.match(/^(?:can you\s+|please\s+)?(?:play|put on|search youtube for|youtube)\s+(.+?)(?:\s+on\s+youtube|\s+music)?$/i);
+      if (directId || (ytCmd && /\byoutube\b/i.test(clean))) {
+        const q = directId ? clean : ytCmd[1].trim();
+        addMsg("assistant", `Queueing "${q}" on YouTube.`);
+        await speakConfiguredReply(`Playing ${cleanSpeechText(q)} on YouTube.`, c, ++speakGen);
+        await playYouTubeQuery(q);
+        return true;
+      }
+
+      const gameCmd = clean.match(/^(?:let'?s\s+)?(?:start|play)\s+(?:a\s+game\s+of\s+|a\s+)?(trivia|20\s*questions|twenty\s*questions|word\s*chain|riddles?|speed\s*math|math\s*game|story(?:\s*builder)?)(?:\s+(?:about|on)\s+(.+))?$/i);
+      if (gameCmd) {
+        const mode = normalizeGameMode(gameCmd[1]);
+        activateGameState(mode, gameCmd[2] || "");
+        return false; // Let LLM immediately host Round 1 with full personality!
+      }
+      return false;
+    }
+
     function buildSystemPrompt(c) {
       const name = (c.charName || "KITT").trim();
       const base = (c.charPrompt || SYSTEM_PROMPT).trim();
       const hasName = base.toLowerCase().includes(name.toLowerCase());
       const prefix = hasName ? base : `Your name is ${name}. ${base}`;
-      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getSpeakerPromptContext() + getMemoryPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getSpeakerPromptContext() + getMemoryPromptContext() + getGameAndMediaPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
     }
 
     async function testCharacterSample() {
@@ -3077,7 +3827,8 @@
       if (!res.ok) throw new Error(`Gemini ${res.status}: ${await res.text()}`);
       const data = await res.json();
       const rawReply = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join(" ");
-      const reply = cleanSpeechText(rawReply);
+      const parsedReply = extractAndCleanActionTags(rawReply);
+      const reply = parsedReply.cleanText;
       if (!reply) throw new Error("Empty response from Gemini.");
 
       if (input.text) quickExtractMemory(input.text);
@@ -3086,12 +3837,17 @@
       appendHistoryTurn("model", reply);
       addMsg("assistant", reply);
 
-      // Try Gemini Neural TTS first, fall back cleanly to OpenAI (if key present) or tuned iOS voice
+      // Apply immediate game score/state tags, speak reply, then execute YouTube playback cleanly
+      const preActions = parsedReply.actions.filter(a => a.cmd.startsWith("GAME_"));
+      const postActions = parsedReply.actions.filter(a => !a.cmd.startsWith("GAME_"));
+      if (preActions.length) await runDeferredMediaOrGameActions(preActions);
+
       const myGen = ++speakGen;
       const spokenText = normalizeSpeechText(reply);
       const memTask = extractMemoryInBackground(c, input, reply, userTurnIdx);
       await speakConfiguredReply(spokenText, c, myGen);
       await memTask.catch(() => {});
+      if (postActions.length) await runDeferredMediaOrGameActions(postActions);
     }
 
     async function speakWithElevenLabs(text, c, myGen = speakGen) {
@@ -3357,7 +4113,8 @@
       }
       if (!chatRes.ok) throw new Error(`OpenAI Chat ${chatRes.status}`);
       const chatData = await chatRes.json();
-      const reply = cleanSpeechText(chatData.choices?.[0]?.message?.content || "");
+      const parsedReply = extractAndCleanActionTags(chatData.choices?.[0]?.message?.content || "");
+      const reply = parsedReply.cleanText;
       if (!reply) throw new Error("Empty OpenAI reply.");
 
       if (userText) quickExtractMemory(userText);
@@ -3365,11 +4122,16 @@
       appendHistoryTurn("model", reply);
       addMsg("assistant", reply);
 
+      const preActions = parsedReply.actions.filter(a => a.cmd.startsWith("GAME_"));
+      const postActions = parsedReply.actions.filter(a => !a.cmd.startsWith("GAME_"));
+      if (preActions.length) await runDeferredMediaOrGameActions(preActions);
+
       const myGen = ++speakGen;
       const spokenText = normalizeSpeechText(reply);
       const memTask = extractMemoryInBackground(c, { text: userText }, reply, userTurnIdx);
       await speakConfiguredReply(spokenText, c, myGen);
       await memTask.catch(() => {});
+      if (postActions.length) await runDeferredMediaOrGameActions(postActions);
     }
 
     function isCarOrUsbLabel(lbl) {
