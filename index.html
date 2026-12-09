@@ -240,6 +240,20 @@
     <button type="button" onclick="setKittTheme(1)">Amber</button>
     <button type="button" onclick="setKittTheme(2)">Cyber Blue</button>
   </div>
+  <div class="row" style="align-items:center;">
+    <select id="selVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;">
+      <option value="en-GB-ThomasNeural">Thomas (Natural JARVIS — UK)</option>
+      <option value="en-GB-RyanNeural">Ryan (UK Natural)</option>
+      <option value="en-GB-LibbyNeural">Libby (UK Warm)</option>
+      <option value="en-GB-SoniaNeural">Sonia (UK Crisp)</option>
+      <option value="en-US-AndrewNeural">Andrew (US Warm)</option>
+      <option value="en-US-BrianNeural">Brian (US Calm)</option>
+      <option value="en-US-AvaNeural">Ava (US Natural)</option>
+      <option value="en-US-EmmaNeural">Emma (US Bright)</option>
+    </select>
+    <button type="button" onclick="speakPhoneVoiceSample()" style="flex:1;">Test Voice</button>
+  </div>
+  <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Thomas (Natural JARVIS)</div>
 
   <details open>
     <summary>Phone &amp; Car Audio (Input + Output)</summary>
@@ -316,9 +330,9 @@
       <div id="boxGemini">
         <label>Gemini API Key (saved only on this iPhone)</label>
         <input id="inpGeminiKey" type="password" placeholder="AIza..." onchange="saveCfg()" />
-        <label style="margin-top:6px;display:block;">Voice (Synced with CYD)</label>
-        <select id="selGeminiVoice" onchange="onVoiceConfigChange()">
-          <option value="en-GB-ThomasNeural">Thomas (UK JARVIS)</option>
+        <label style="margin-top:6px;display:block;">Voice (Synced with Quick Bar &amp; CYD)</label>
+        <select id="selGeminiVoice" onchange="onVoiceConfigChange(this, true)">
+          <option value="en-GB-ThomasNeural">Thomas (Natural JARVIS — UK)</option>
           <option value="en-GB-RyanNeural">Ryan (UK Natural)</option>
           <option value="en-GB-LibbyNeural">Libby (UK Warm)</option>
           <option value="en-GB-SoniaNeural">Sonia (UK Crisp)</option>
@@ -328,6 +342,12 @@
           <option value="en-US-EmmaNeural">Emma (US Bright)</option>
         </select>
         <button type="button" style="margin-top:6px;" onclick="speakPhoneVoiceSample()">Test Voice</button>
+      </div>
+      <div>
+        <label>iPhone / Device Fallback Voice Override</label>
+        <select id="selIosVoice" onchange="onIosVoiceChange()">
+          <option value="">Auto-Match Selected Voice (Recommended)</option>
+        </select>
       </div>
 
       <div id="boxOpenai" style="display:none">
@@ -427,26 +447,27 @@
     const defaultDirectHost = cfg.directHost || (location.protocol === "http:" && location.hostname && !isLocalHost ? location.hostname : "192.168.4.1");
 
     const VOICE_PROFILES = {
-      "en-GB-ThomasNeural": { gemini: "Puck",   style: "jarvis",  openai: "onyx" },
-      "en-GB-RyanNeural":   { gemini: "Charon", style: "natural", openai: "echo" },
-      "en-GB-LibbyNeural":  { gemini: "Aoede",  style: "warm",    openai: "nova" },
-      "en-GB-SoniaNeural":  { gemini: "Kore",   style: "natural", openai: "alloy" },
-      "en-US-AndrewNeural": { gemini: "Puck",   style: "warm",    openai: "echo" },
-      "en-US-BrianNeural":  { gemini: "Fenrir", style: "natural", openai: "onyx" },
-      "en-US-AvaNeural":    { gemini: "Aoede",  style: "natural", openai: "nova" },
-      "en-US-EmmaNeural":   { gemini: "Kore",   style: "natural", openai: "alloy" }
+      "en-GB-ThomasNeural": { label: "Thomas (Natural JARVIS)", gemini: "Orus",   style: "jarvis",  openai: "onyx",    lang: "en-gb", pitch: 0.94, rate: 1.00, kw: ["daniel", "arthur", "oliver", "jamie", "malcolm", "ryan", "george", "siri"] },
+      "en-GB-RyanNeural":   { label: "Ryan (UK Natural)",       gemini: "Charon", style: "natural", openai: "echo",    lang: "en-gb", pitch: 1.02, rate: 1.04, kw: ["oliver", "jamie", "alfie", "ryan", "arthur", "daniel", "siri"] },
+      "en-GB-LibbyNeural":  { label: "Libby (UK Warm)",         gemini: "Aoede",  style: "warm",    openai: "nova",    lang: "en-gb", pitch: 1.03, rate: 0.99, kw: ["kate", "serena", "martha", "libby", "hazel", "stephanie"] },
+      "en-GB-SoniaNeural":  { label: "Sonia (UK Crisp)",        gemini: "Kore",   style: "crisp",   openai: "alloy",   lang: "en-gb", pitch: 1.08, rate: 1.05, kw: ["serena", "fiona", "martha", "stephanie", "kate", "sonia"] },
+      "en-US-AndrewNeural": { label: "Andrew (US Warm)",        gemini: "Puck",   style: "warm",    openai: "echo",    lang: "en-us", pitch: 0.98, rate: 1.02, kw: ["evan", "aaron", "alex", "nathan", "andrew", "tom"] },
+      "en-US-BrianNeural":  { label: "Brian (US Calm)",         gemini: "Fenrir", style: "natural", openai: "onyx",    lang: "en-us", pitch: 0.88, rate: 0.97, kw: ["tom", "fred", "nathan", "reed", "aaron", "alex"] },
+      "en-US-AvaNeural":    { label: "Ava (US Natural)",        gemini: "Leda",   style: "natural", openai: "nova",    lang: "en-us", pitch: 1.01, rate: 1.01, kw: ["samantha", "nicky", "allison", "ava", "zoe"] },
+      "en-US-EmmaNeural":   { label: "Emma (US Bright)",        gemini: "Zephyr", style: "crisp",   openai: "shimmer", lang: "en-us", pitch: 1.10, rate: 1.06, kw: ["victoria", "zoe", "karen", "allison", "samantha"] }
     };
     const LEGACY_VOICE_MAP = {
-      "Puck": "en-GB-ThomasNeural",
+      "Puck": "en-US-AndrewNeural",
       "Orus": "en-GB-ThomasNeural",
       "Charon": "en-GB-RyanNeural",
       "Aoede": "en-GB-LibbyNeural",
-      "Leda": "en-GB-LibbyNeural",
+      "Leda": "en-US-AvaNeural",
       "Sulafat": "en-GB-LibbyNeural",
       "Kore": "en-GB-SoniaNeural",
-      "Zephyr": "en-GB-SoniaNeural",
+      "Zephyr": "en-US-EmmaNeural",
       "Fenrir": "en-US-BrianNeural"
     };
+    let geminiTtsBackoffUntil = 0;
     function normalizeVoiceId(raw) {
       const s = String(raw || "").trim();
       if (VOICE_PROFILES[s]) return s;
@@ -465,14 +486,17 @@
     document.getElementById("inpGeminiKey").value = cfg.geminiKey || "";
     const initVoiceId = normalizeVoiceId(cfg.geminiVoice);
     document.getElementById("selGeminiVoice").value = initVoiceId;
+    document.getElementById("selVoiceQuick").value = initVoiceId;
     document.getElementById("inpOpenaiKey").value = cfg.openaiKey || "";
     document.getElementById("selOpenaiVoice").value = cfg.openaiVoice || "onyx";
     document.getElementById("rngDelay").value = cfg.delayMs ?? 0;
     document.getElementById("lblDelay").textContent = cfg.delayMs ?? 0;
     let savedAudioOutId = cfg.phoneAudioOut || "";
     let savedAudioInId = cfg.phoneAudioIn || "";
+    let savedIosVoiceUri = cfg.iosVoiceUri || "";
     onLinkModeChange(false);
     onProviderChange(false);
+    setVoiceEngineHint(getVoiceProfile(initVoiceId).label);
 
     if (!cfg.geminiKey && !cfg.openaiKey) {
       if (location.port === "8765" || location.hostname === "127.0.0.1" || location.hostname === "localhost") {
@@ -506,6 +530,7 @@
         openaiVoice: document.getElementById("selOpenaiVoice").value,
         phoneAudioIn: document.getElementById("selPhoneAudioIn").value || savedAudioInId || "",
         phoneAudioOut: document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "",
+        iosVoiceUri: document.getElementById("selIosVoice") ? document.getElementById("selIosVoice").value : (savedIosVoiceUri || ""),
         delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10),
         theme: kittTheme
       };
@@ -722,10 +747,55 @@
     let speakGen = 0;
     let lastVoiceEvtAt = 0;
 
-    function onVoiceConfigChange() {
+    function setVoiceEngineHint(msg) {
+      const el = document.getElementById("voiceEngineHint");
+      if (el) el.textContent = "Voice: " + msg;
+    }
+
+    function populateIosVoiceList() {
+      const sel = document.getElementById("selIosVoice");
+      if (!sel || !window.speechSynthesis) return;
+      const voices = (window.speechSynthesis.getVoices() || []).filter(v => (v.lang || "").toLowerCase().startsWith("en"));
+      if (!voices.length) return;
+      sel.innerHTML = '<option value="">Auto-Match Selected Voice (Recommended)</option>';
+      voices.sort((a, b) => (a.lang + a.name).localeCompare(b.lang + b.name));
+      for (const v of voices) {
+        const o = document.createElement("option");
+        o.value = v.voiceURI || v.name;
+        o.textContent = `${v.name} (${v.lang})`;
+        if (savedIosVoiceUri && (o.value === savedIosVoiceUri)) o.selected = true;
+        sel.appendChild(o);
+      }
+    }
+    if (window.speechSynthesis) {
+      populateIosVoiceList();
+      if (typeof window.speechSynthesis.addEventListener === "function") {
+        window.speechSynthesis.addEventListener("voiceschanged", populateIosVoiceList);
+      }
+    }
+
+    function onIosVoiceChange() {
+      savedIosVoiceUri = document.getElementById("selIosVoice").value || "";
+      saveCfg();
+      speakPhoneVoiceSample();
+    }
+
+    function onVoiceConfigChange(srcEl = null, preview = false) {
+      const raw = srcEl ? srcEl.value : document.getElementById("selGeminiVoice").value;
+      const vid = normalizeVoiceId(raw);
+      const prof = getVoiceProfile(vid);
+      document.getElementById("selGeminiVoice").value = vid;
+      const qEl = document.getElementById("selVoiceQuick");
+      if (qEl) qEl.value = vid;
+      document.getElementById("selOpenaiVoice").value = prof.openai;
+      geminiTtsBackoffUntil = 0;
       const c = saveCfg();
+      setVoiceEngineHint(prof.label);
       if (cydLinked) {
         sendCydCmd(`VOICE:SAVED:${c.geminiVoice}|${c.voiceStyle}`);
+      }
+      if (preview) {
+        speakPhoneVoiceSample();
       }
     }
 
@@ -774,7 +844,9 @@
         if (myGen !== speakGen) return;
         const c = saveCfg();
         const prof = getVoiceProfile(c.geminiVoice);
-        const sample = "Alright, sound check one two. Phone host is live and shotgun is officially mine.";
+        const sample = prof.style === "jarvis"
+          ? "Right then, sound check complete. Systems are up, traffic's your problem, I'm just here for the commentary."
+          : "Alright, sound check one two. I'm online and riding shotgun whenever you are ready.";
         let ok = false;
         if (c.provider === "openai" && c.openaiKey) {
           try {
@@ -786,6 +858,7 @@
             });
             if (myGen !== speakGen) return;
             if (res.ok && audioCtx) {
+              setVoiceEngineHint(`${prof.label} • OpenAI (${c.openaiVoice || prof.openai})`);
               await playAudioBuffer(await res.arrayBuffer(), myGen);
               ok = true;
             }
@@ -794,7 +867,7 @@
           ok = await speakWithGeminiTts(sample, c.geminiKey, prof.gemini, prof.style, myGen);
         }
         if (!ok && myGen === speakGen) {
-          await speakWithBrowserFallback(sample, prof.style, myGen);
+          await speakWithBrowserFallback(sample, c.geminiVoice, myGen);
         }
       } finally {
         if (myGen === speakGen) {
@@ -894,9 +967,12 @@
         const canonId = normalizeVoiceId(vid);
         const prof = getVoiceProfile(canonId);
         document.getElementById("selGeminiVoice").value = canonId;
+        const qEl = document.getElementById("selVoiceQuick");
+        if (qEl) qEl.value = canonId;
         document.getElementById("selOpenaiVoice").value = prof.openai;
         saveCfg();
-        addMsg("system", `Voice set to ${canonId}.`);
+        setVoiceEngineHint(prof.label);
+        addMsg("system", `Voice set to ${prof.label}.`);
         if (isPick) {
           const now = Date.now();
           if (now - lastVoiceEvtAt < 500) return;
@@ -1664,7 +1740,7 @@
         ...history.slice(-12),
         { role: "user", parts }
       ];
-      const sysText = SYSTEM_PROMPT + " Current local time: " + new Date().toLocaleString() + ".";
+      const sysText = SYSTEM_PROMPT + (c.voiceStyle === "jarvis" ? " Lean slightly into calm, dry, clever British JARVIS warmth—natural and effortless, never theatrical." : "") + " Current local time: " + new Date().toLocaleString() + ".";
       const wantsSearch = !liveCtx && (input.blob || /\b(news|today|latest|current|price|score|weather|who|what|when)\b/i.test(input.text || ""));
 
       let res = null;
@@ -1706,28 +1782,29 @@
       history.push({ role: "model", parts: [{ text: reply }] });
       addMsg("assistant", reply);
 
-      // Try Gemini Neural TTS first, fall back cleanly to iOS speechSynthesis
+      // Try Gemini Neural TTS first, fall back cleanly to OpenAI (if key present) or tuned iOS voice
       const myGen = ++speakGen;
       const prof = getVoiceProfile(c.geminiVoice);
       const spokenText = normalizeSpeechText(reply);
       const ttsOk = await speakWithGeminiTts(spokenText, c.geminiKey, prof.gemini, prof.style, myGen);
       if (!ttsOk && myGen === speakGen) {
-        await speakWithBrowserFallback(spokenText, prof.style, myGen);
+        await speakWithBrowserFallback(spokenText, c.geminiVoice, myGen);
       }
     }
 
     async function speakWithGeminiTts(text, apiKey, voiceName, voiceStyle, myGen = speakGen) {
+      if (Date.now() < geminiTtsBackoffUntil) return false;
       const stylePrompts = {
-        jarvis: "Speak in a calm, refined, sophisticated British male voice with crisp diction, warm baritone poise, and measured pacing:",
-        natural: "Speak naturally in a relaxed, conversational human voice with smooth pacing:",
-        warm: "Speak warmly, calmly, and gently in a reassuring conversational voice:",
-        crisp: "Speak clearly and briskly in an articulate, natural conversational voice:"
+        jarvis: "Say naturally like a calm, quick-witted British friend (relaxed JARVIS poise, warm effortless baritone, natural everyday rhythm—not stiff or robotic):",
+        natural: "Say naturally in a relaxed, conversational human voice with smooth pacing:",
+        warm: "Say warmly, calmly, and gently in a reassuring conversational voice:",
+        crisp: "Say clearly and briskly in an articulate, natural conversational voice:"
       };
       const promptPrefix = stylePrompts[voiceStyle || "jarvis"] || stylePrompts.jarvis;
       const ttsAbort = new AbortController();
       const onParentAbort = () => ttsAbort.abort();
       if (abortCtrl) abortCtrl.signal.addEventListener("abort", onParentAbort, { once: true });
-      const timer = setTimeout(() => ttsAbort.abort(), 8000);
+      const timer = setTimeout(() => ttsAbort.abort(), 6500);
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -1736,17 +1813,23 @@
             headers: { "Content-Type": "application/json" },
             signal: ttsAbort.signal,
             body: JSON.stringify({
-              contents: [{ parts: [{ text: `${promptPrefix} ${text}` }] }],
+              contents: [{ parts: [{ text: `${promptPrefix} "${text}"` }] }],
               generationConfig: {
                 responseModalities: ["AUDIO"],
                 speechConfig: {
-                  voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName || "Puck" } }
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName || "Orus" } }
                 }
               }
             })
           }
         );
-        if (!res.ok) { clearTimeout(timer); return false; }
+        if (!res.ok) {
+          clearTimeout(timer);
+          if (res.status === 429 || res.status === 403) {
+            geminiTtsBackoffUntil = Date.now() + 90000;
+          }
+          return false;
+        }
         const data = await res.json();
         clearTimeout(timer);
         if (myGen !== speakGen) return true;
@@ -1755,6 +1838,7 @@
 
         const pcmBytes = Uint8Array.from(atob(inline.data), ch => ch.charCodeAt(0));
         const wavBuf = wrapPcm16AsWav(pcmBytes, 24000, 1);
+        setVoiceEngineHint(`${voiceName || "Orus"} • Gemini Neural`);
         await playAudioBuffer(wavBuf, myGen);
         return true;
       } catch {
@@ -1878,9 +1962,10 @@
       }
       const myGen = ++speakGen;
       if (!ttsRes.ok) {
-        await speakWithBrowserFallback(spokenText, c.voiceStyle, myGen);
+        await speakWithBrowserFallback(spokenText, c.geminiVoice, myGen);
         return;
       }
+      setVoiceEngineHint(`OpenAI (${c.openaiVoice || "onyx"})`);
       const arrBuf = await ttsRes.arrayBuffer();
       await playAudioBuffer(arrBuf, myGen);
     }
@@ -2129,30 +2214,58 @@
       });
     }
 
-    function pickBestBrowserVoice(voiceStyle) {
+    function pickBestBrowserVoice(voiceId) {
       if (!window.speechSynthesis) return null;
       const voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return null;
+      const overrideEl = document.getElementById("selIosVoice");
+      const overrideVal = (overrideEl && overrideEl.value) || savedIosVoiceUri || "";
+      if (overrideVal) {
+        const manual = voices.find(v => (v.voiceURI || v.name) === overrideVal);
+        if (manual) return manual;
+      }
+      const prof = getVoiceProfile(voiceId);
       const en = voices.filter(v => (v.lang || "").toLowerCase().startsWith("en"));
       if (!en.length) return null;
-      const preferred = (voiceStyle || "jarvis") === "jarvis"
-        ? ["arthur", "daniel", "oliver", "siri", "enhanced", "premium", "natural", "neural", "martha", "serena"]
-        : ["siri", "enhanced", "premium", "natural", "neural", "daniel", "arthur", "martha", "serena", "samantha", "karen"];
-      for (const kw of preferred) {
-        const hit = en.find(v => (v.name || "").toLowerCase().includes(kw));
-        if (hit) return hit;
+      const langPool = en.filter(v => (v.lang || "").toLowerCase().startsWith(prof.lang));
+      const pools = langPool.length ? [langPool, en] : [en];
+      for (const pool of pools) {
+        const hi = pool.filter(v => /enhanced|premium|siri|natural|neural/i.test(v.name || ""));
+        const searchOrder = hi.length ? [hi, pool] : [pool];
+        for (const sub of searchOrder) {
+          for (const kw of prof.kw) {
+            const hit = sub.find(v => (v.name || "").toLowerCase().includes(kw));
+            if (hit) return hit;
+          }
+        }
+        if (hi.length) return hi[0];
+        return pool[0];
       }
       return en[0];
     }
 
-    function speakWithBrowserFallback(text, voiceStyle, myGen = speakGen) {
+    async function speakWithBrowserFallback(text, voiceId, myGen = speakGen) {
+      if (!window.speechSynthesis || myGen !== speakGen) return;
+      if (!(window.speechSynthesis.getVoices() || []).length) {
+        await new Promise(r => setTimeout(r, 120));
+        populateIosVoiceList();
+      }
       return new Promise((resolve) => {
         if (!window.speechSynthesis || myGen !== speakGen) { resolve(); return; }
         try { window.speechSynthesis.cancel(); } catch {}
-        addMsg("system", "Using device voice fallback.");
+        const prof = getVoiceProfile(voiceId);
         const u = new SpeechSynthesisUtterance(text);
-        const best = pickBestBrowserVoice(voiceStyle);
-        if (best) u.voice = best;
-        u.rate = 0.96;
+        const best = pickBestBrowserVoice(voiceId);
+        if (best) {
+          u.voice = best;
+          u.lang = best.lang || (prof.lang === "en-gb" ? "en-GB" : "en-US");
+        } else {
+          u.lang = prof.lang === "en-gb" ? "en-GB" : "en-US";
+        }
+        u.pitch = prof.pitch || 1.0;
+        u.rate = prof.rate || 1.0;
+        setVoiceEngineHint(`${prof.label} • Device (${best ? best.name : u.lang})`);
+        let tickN = 0;
         synthFallbackTimer = setInterval(() => {
           if (myGen !== speakGen) {
             clearInterval(synthFallbackTimer);
@@ -2160,9 +2273,13 @@
             resolve();
             return;
           }
-          const c = 110 + Math.round(Math.random() * 125);
-          setKitt("S", Math.round(c * 0.72), c, Math.round(c * 0.72));
-        }, 70);
+          tickN += 0.38;
+          const wave = 0.55 + 0.45 * Math.sin(tickN * 1.9) * Math.cos(tickN * 0.7);
+          const c = Math.round(70 + wave * 165 + Math.random() * 25);
+          const l = Math.min(255, Math.round(c * 0.72 + Math.random() * 22));
+          const r = Math.min(255, Math.round(c * 0.68 + Math.random() * 28));
+          setKitt("S", l, Math.min(255, c), r);
+        }, 55);
         u.onend = u.onerror = () => {
           if (synthFallbackTimer) { clearInterval(synthFallbackTimer); synthFallbackTimer = null; }
           resolve();
