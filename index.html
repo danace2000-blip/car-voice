@@ -225,6 +225,7 @@
       <span id="bCyd" class="badge ok">Display: iPhone</span>
       <span id="bHost" class="badge ok">iPhone Standalone</span>
       <span id="bGps" class="badge" onclick="requestGpsLocation(true)" style="cursor:pointer;">GPS: Off</span>
+      <span id="bSpeaker" class="badge" onclick="document.getElementById('cfgPanel').open=true" style="cursor:pointer;">Speaker: --</span>
       <span id="bState" class="badge">IDLE</span>
       <span class="badge ok">Internet: Live</span>
     </div>
@@ -234,6 +235,7 @@
     <div class="fs-hud-top" onclick="resetFsHudTimer()" onchange="resetFsHudTimer()">
       <div class="row" style="flex:0 0 auto;gap:6px;">
         <span id="fsStateBadge" class="badge">IDLE</span>
+        <span id="fsSpeakerBadge" class="badge">Speaker: --</span>
       </div>
       <div class="row" style="flex:0 0 auto;gap:6px;">
         <button type="button" class="fs-pill-btn" onclick="resetSession()">Reset</button>
@@ -495,6 +497,21 @@
       </div>
 
       <div>
+        <label>Voice Recognition &amp; Speaker Names</label>
+        <div class="row" style="margin-bottom:6px;">
+          <button type="button" id="btnSpkRecToggle" onclick="toggleSpeakerRec()">Voice ID: ON</button>
+          <button type="button" onclick="clearEnrolledSpeakers()">Clear Voices</button>
+        </div>
+        <input id="inpSpkName" placeholder="Speaker name (e.g. Daniel, Sarah)..." style="margin-bottom:6px;" />
+        <div class="row" style="margin-bottom:6px;">
+          <button type="button" id="btnEnrollSpk" onclick="enrollNewVoiceFromMic()">Record 3s Sample</button>
+          <button type="button" onclick="assignLastVoiceToName()">Assign Last Voice</button>
+        </div>
+        <div id="spkHint" style="font-size:0.74rem;color:var(--muted);margin-bottom:6px;">Enroll 2+ people so KITT recognizes who is speaking and addresses them by name.</div>
+        <div id="spkList" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+
+      <div>
         <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
         <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
           oninput="document.getElementById('lblDelay').textContent=this.value"
@@ -674,6 +691,11 @@
     let memoryEnabled = cfg.memoryEnabled !== false;
     let memoryFacts = [];
     let sessionSummary = "";
+    let speakerRecEnabled = cfg.speakerRecEnabled !== false;
+    let enrolledSpeakers = [];
+    let lastVoiceprint = null;
+    let activeSpeaker = { name: "", confidence: 0, pitchHz: 0 };
+    let spkFilterbank = null;
     const initCharPreset = CHAR_PRESETS[cfg.charPreset] ? cfg.charPreset : (cfg.charPreset === "custom" ? "custom" : "kitt");
     const initCharDef = CHAR_PRESETS[initCharPreset] || CHAR_PRESETS.kitt;
     document.getElementById("selCharPreset").value = initCharPreset;
@@ -734,6 +756,7 @@
         gpsEnabled: gpsEnabled,
         lastGps: gpsState,
         memoryEnabled: memoryEnabled,
+        speakerRecEnabled: speakerRecEnabled,
         theme: 0
       };
       localStorage.setItem("car_voice_cfg", JSON.stringify(next));
@@ -812,6 +835,391 @@
     const HIST_STORE_KEY = "car_voice_history_v1";
     const MEM_STORE_KEY = "car_voice_memory_v1";
     const SUM_STORE_KEY = "car_voice_summary_v1";
+    const SPEAKERS_STORE_KEY = "car_voice_speakers_v1";
+
+    function loadSpeakersStore() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(SPEAKERS_STORE_KEY) || "[]");
+        if (Array.isArray(raw)) {
+          enrolledSpeakers = raw.filter(s => s && s.name && Array.isArray(s.vec) && s.vec.length === 16);
+        }
+      } catch { enrolledSpeakers = []; }
+      renderSpeakerUi();
+    }
+
+    function saveSpeakersStore() {
+      try {
+        localStorage.setItem(SPEAKERS_STORE_KEY, JSON.stringify(enrolledSpeakers));
+      } catch {}
+    }
+
+    function updateSpeakerBadge() {
+      const txt = !speakerRecEnabled
+        ? "Speaker: Off"
+        : (activeSpeaker.name
+          ? `Speaker: ${activeSpeaker.name} ${Math.round(activeSpeaker.confidence * 100)}%`
+          : (enrolledSpeakers.length ? "Speaker: Unknown" : "Speaker: --"));
+      const cls = "badge " + (activeSpeaker.name && speakerRecEnabled ? "ok" : "");
+      for (const id of ["bSpeaker", "fsSpeakerBadge"]) {
+        const el = document.getElementById(id);
+        if (el) { el.textContent = txt; el.className = cls; }
+      }
+    }
+
+    function renderSpeakerUi() {
+      const btn = document.getElementById("btnSpkRecToggle");
+      if (btn) btn.textContent = speakerRecEnabled ? "Voice ID: ON" : "Voice ID: OFF";
+      updateSpeakerBadge();
+      const box = document.getElementById("spkList");
+      if (!box) return;
+      box.innerHTML = "";
+      if (!enrolledSpeakers.length) {
+        box.innerHTML = '<div style="font-size:0.75rem;color:var(--muted);">No enrolled voices yet.</div>';
+        return;
+      }
+      enrolledSpeakers.forEach((sp, idx) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-radius:8px;background:#141722;border:1px solid #242838;font-size:0.82rem;";
+        const lbl = document.createElement("span");
+        lbl.textContent = `${sp.name} (${Math.round(sp.pitchHz || 0)} Hz • ${sp.samples || 1}x)`;
+        const btns = document.createElement("div");
+        btns.style.cssText = "display:flex;gap:4px;";
+        const bRen = document.createElement("button");
+        bRen.type = "button";
+        bRen.textContent = "Rename";
+        bRen.style.cssText = "padding:4px 8px;font-size:0.74rem;";
+        bRen.onclick = () => renameEnrolledSpeaker(idx);
+        const bDel = document.createElement("button");
+        bDel.type = "button";
+        bDel.textContent = "Del";
+        bDel.style.cssText = "padding:4px 8px;font-size:0.74rem;color:#ff8a8a;";
+        bDel.onclick = () => deleteEnrolledSpeaker(idx);
+        btns.appendChild(bRen);
+        btns.appendChild(bDel);
+        row.appendChild(lbl);
+        row.appendChild(btns);
+        box.appendChild(row);
+      });
+    }
+
+    function toggleSpeakerRec() {
+      speakerRecEnabled = !speakerRecEnabled;
+      if (!speakerRecEnabled) activeSpeaker = { name: "", confidence: 0, pitchHz: 0 };
+      saveCfg();
+      renderSpeakerUi();
+    }
+
+    function renameEnrolledSpeaker(idx) {
+      const sp = enrolledSpeakers[idx];
+      if (!sp) return;
+      const nn = prompt("Assign new name for this voice:", sp.name);
+      if (!nn || !nn.trim()) return;
+      const oldName = sp.name;
+      sp.name = nn.trim().slice(0, 32);
+      if (activeSpeaker.name === oldName) activeSpeaker.name = sp.name;
+      saveSpeakersStore();
+      renderSpeakerUi();
+    }
+
+    function deleteEnrolledSpeaker(idx) {
+      const sp = enrolledSpeakers[idx];
+      if (!sp) return;
+      enrolledSpeakers.splice(idx, 1);
+      if (activeSpeaker.name === sp.name) activeSpeaker = { name: "", confidence: 0, pitchHz: 0 };
+      saveSpeakersStore();
+      renderSpeakerUi();
+    }
+
+    function clearEnrolledSpeakers() {
+      if (!confirm("Delete all enrolled speaker voiceprints?")) return;
+      enrolledSpeakers = [];
+      activeSpeaker = { name: "", confidence: 0, pitchHz: 0 };
+      localStorage.removeItem(SPEAKERS_STORE_KEY);
+      renderSpeakerUi();
+    }
+
+    function initVoiceFilterbank(sampleRate) {
+      if (spkFilterbank && spkFilterbank.sr === sampleRate) return spkFilterbank;
+      const N = 1024, bands = 24, nDct = 16;
+      const minMel = 2595 * Math.log10(1 + 120 / 700);
+      const maxMel = 2595 * Math.log10(1 + Math.min(4600, sampleRate * 0.45) / 700);
+      const freqs = [];
+      for (let i = 0; i < bands; i++) {
+        const mel = minMel + (i / (bands - 1)) * (maxMel - minMel);
+        freqs.push(700 * (Math.pow(10, mel / 2595) - 1));
+      }
+      const win = new Float32Array(N);
+      for (let n = 0; n < N; n++) win[n] = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (N - 1));
+      const cosT = [], sinT = [];
+      for (let b = 0; b < bands; b++) {
+        const c = new Float32Array(N), s = new Float32Array(N);
+        const w = (2 * Math.PI * freqs[b]) / sampleRate;
+        for (let n = 0; n < N; n++) { c[n] = win[n] * Math.cos(w * n); s[n] = win[n] * Math.sin(w * n); }
+        cosT.push(c);
+        sinT.push(s);
+      }
+      const dct = [];
+      for (let k = 1; k <= nDct; k++) {
+        const row = new Float32Array(bands);
+        for (let b = 0; b < bands; b++) row[b] = Math.cos((Math.PI * k * (b + 0.5)) / bands);
+        dct.push(row);
+      }
+      spkFilterbank = { sr: sampleRate, N, bands, nDct, cosT, sinT, dct };
+      return spkFilterbank;
+    }
+
+    async function extractVoiceprintFromBlob(blob) {
+      if (!blob || blob.size < 500) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (!audioCtx) return null;
+      const arr = await blob.arrayBuffer();
+      const decoded = await audioCtx.decodeAudioData(arr.slice(0));
+      const ch = decoded.getChannelData(0);
+      const sr = decoded.sampleRate || 44100;
+      const fb = initVoiceFilterbank(sr);
+      const N = fb.N, hop = 512;
+      if (ch.length < N * 3) return null;
+
+      const step = ch.length > sr * 8 ? hop * 2 : hop;
+      const rmsList = [];
+      let maxRms = 0;
+      for (let off = 0; off + N <= ch.length; off += step) {
+        let s = 0;
+        for (let i = 0; i < N; i++) { const v = ch[off + i]; s += v * v; }
+        const r = Math.sqrt(s / N);
+        rmsList.push({ off, r });
+        if (r > maxRms) maxRms = r;
+      }
+      const minRms = Math.max(0.010, maxRms * 0.20);
+      const lagMin = Math.max(12, Math.floor(sr / 340));
+      const lagMax = Math.min(N - 64, Math.ceil(sr / 75));
+      const pitches = [];
+      const bandAcc = new Float64Array(fb.bands);
+      let voicedFrames = 0;
+
+      for (const fr of rmsList) {
+        if (fr.r < minRms) continue;
+        const off = fr.off;
+        for (let b = 0; b < fb.bands; b++) {
+          const ct = fb.cosT[b], st = fb.sinT[b];
+          let re = 0, im = 0;
+          for (let i = 0; i < N; i++) {
+            const x = ch[off + i];
+            re += x * ct[i];
+            im += x * st[i];
+          }
+          bandAcc[b] += Math.log1p(Math.sqrt(re * re + im * im));
+        }
+        voicedFrames++;
+
+        let e0 = 0;
+        const half = Math.floor(N / 2);
+        for (let i = 0; i < half; i++) { const x = ch[off + i]; e0 += x * x; }
+        if (e0 > 1e-6) {
+          let bestLag = 0, bestCorr = 0;
+          for (let lag = lagMin; lag <= lagMax; lag++) {
+            let acf = 0;
+            for (let i = 0; i < half; i++) acf += ch[off + i] * ch[off + i + lag];
+            const nc = acf / e0;
+            if (nc > bestCorr) { bestCorr = nc; bestLag = lag; }
+          }
+          if (bestCorr > 0.40 && bestLag > 0) {
+            pitches.push(sr / bestLag);
+          }
+        }
+      }
+      if (voicedFrames < 4) return null;
+
+      const logAvg = new Float64Array(fb.bands);
+      let bandMean = 0;
+      for (let b = 0; b < fb.bands; b++) {
+        logAvg[b] = bandAcc[b] / voicedFrames;
+        bandMean += logAvg[b];
+      }
+      bandMean /= fb.bands;
+      const vec = [];
+      let normSq = 0;
+      for (let k = 0; k < fb.nDct; k++) {
+        const row = fb.dct[k];
+        let val = 0;
+        for (let b = 0; b < fb.bands; b++) val += (logAvg[b] - bandMean) * row[b];
+        vec.push(val);
+        normSq += val * val;
+      }
+      const norm = Math.sqrt(normSq) || 1;
+      for (let k = 0; k < vec.length; k++) vec[k] /= norm;
+
+      pitches.sort((a, b) => a - b);
+      const pitchHz = pitches.length ? pitches[Math.floor(pitches.length / 2)] : 0;
+      return { pitchHz, vec, voicedFrames };
+    }
+
+    function scoreVoiceprints(a, b) {
+      if (!a || !b || !a.vec || !b.vec) return 0;
+      let dot = 0;
+      for (let i = 0; i < a.vec.length; i++) dot += a.vec[i] * b.vec[i];
+      const cosSim = Math.max(0, Math.min(1, dot));
+      let pitchSim = cosSim;
+      if (a.pitchHz > 50 && b.pitchHz > 50) {
+        pitchSim = Math.exp(-Math.abs(a.pitchHz - b.pitchHz) / 45);
+      }
+      return 0.68 * cosSim + 0.32 * pitchSim;
+    }
+
+    function identifySpeakerFromVoiceprint(vp) {
+      if (!speakerRecEnabled || !vp || !enrolledSpeakers.length) {
+        activeSpeaker = { name: "", confidence: 0, pitchHz: vp ? vp.pitchHz : 0 };
+        updateSpeakerBadge();
+        return activeSpeaker;
+      }
+      let best = null, bestScore = 0, secondScore = 0;
+      for (const sp of enrolledSpeakers) {
+        const sc = scoreVoiceprints(vp, sp);
+        if (sc > bestScore) {
+          secondScore = bestScore;
+          bestScore = sc;
+          best = sp;
+        } else if (sc > secondScore) {
+          secondScore = sc;
+        }
+      }
+      const margin = bestScore - secondScore;
+      const accepted = best && (bestScore >= 0.74 || (bestScore >= 0.68 && (enrolledSpeakers.length === 1 || margin >= 0.05)));
+      if (accepted) {
+        activeSpeaker = { name: best.name, confidence: bestScore, pitchHz: vp.pitchHz };
+        const hint = document.getElementById("spkHint");
+        if (hint) hint.textContent = `Recognized ${best.name} (${Math.round(bestScore * 100)}% • ${Math.round(vp.pitchHz || 0)} Hz)`;
+      } else {
+        activeSpeaker = { name: "", confidence: bestScore, pitchHz: vp.pitchHz };
+        const hint = document.getElementById("spkHint");
+        if (hint) hint.textContent = `Unrecognized voice (${Math.round(vp.pitchHz || 0)} Hz) — enter a name & tap Assign Last Voice.`;
+      }
+      updateSpeakerBadge();
+      return activeSpeaker;
+    }
+
+    function upsertSpeakerVoiceprint(name, vp) {
+      const clean = String(name || "").trim().slice(0, 32);
+      if (!clean || !vp || !vp.vec) return false;
+      const idx = enrolledSpeakers.findIndex(s => s.name.toLowerCase() === clean.toLowerCase());
+      if (idx >= 0) {
+        const cur = enrolledSpeakers[idx];
+        const w = cur.samples || 1;
+        const merged = [];
+        let nSq = 0;
+        for (let i = 0; i < cur.vec.length; i++) {
+          const val = (cur.vec[i] * w + vp.vec[i]) / (w + 1);
+          merged.push(val);
+          nSq += val * val;
+        }
+        const norm = Math.sqrt(nSq) || 1;
+        for (let i = 0; i < merged.length; i++) merged[i] /= norm;
+        cur.vec = merged;
+        if (vp.pitchHz > 50) {
+          cur.pitchHz = cur.pitchHz > 50 ? ((cur.pitchHz * w + vp.pitchHz) / (w + 1)) : vp.pitchHz;
+        }
+        cur.samples = w + 1;
+        cur.name = clean;
+      } else {
+        enrolledSpeakers.push({
+          name: clean,
+          pitchHz: vp.pitchHz || 0,
+          vec: [...vp.vec],
+          samples: 1,
+          createdAt: Date.now()
+        });
+      }
+      activeSpeaker = { name: clean, confidence: 1.0, pitchHz: vp.pitchHz || 0 };
+      saveSpeakersStore();
+      renderSpeakerUi();
+      return true;
+    }
+
+    function assignLastVoiceToName(explicitName = "") {
+      const inp = document.getElementById("inpSpkName");
+      const name = (explicitName || (inp ? inp.value : "")).trim();
+      const hint = document.getElementById("spkHint");
+      if (!name) {
+        if (hint) hint.textContent = "Enter a person's name first before assigning.";
+        return false;
+      }
+      if (!lastVoiceprint) {
+        if (hint) hint.textContent = "No recent spoken audio captured yet — speak first or tap Record 3s Sample.";
+        return false;
+      }
+      upsertSpeakerVoiceprint(name, lastVoiceprint);
+      addUniqueMemoryFact(`Speaker enrolled: ${name}`);
+      saveMemoryStore();
+      renderMemoryUi();
+      if (hint) hint.textContent = `Assigned last voiceprint to ${name} (${Math.round(lastVoiceprint.pitchHz || 0)} Hz).`;
+      addMsg("system", `Voice assigned to ${name}.`);
+      return true;
+    }
+
+    async function enrollNewVoiceFromMic() {
+      unlockIosAudioSync();
+      const inp = document.getElementById("inpSpkName");
+      const btn = document.getElementById("btnEnrollSpk");
+      const hint = document.getElementById("spkHint");
+      const name = (inp ? inp.value : "").trim();
+      if (!name) {
+        if (hint) hint.textContent = "Type a person's name above first (e.g. Daniel).";
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+        if (hint) hint.textContent = "Microphone recording unavailable here (requires HTTPS).";
+        return;
+      }
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+        let tempStream = null;
+        const stream = micStream && micStream.getAudioTracks().some(t => t.readyState === "live")
+          ? micStream
+          : (tempStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }));
+        stream.getAudioTracks().forEach(t => { t.enabled = true; });
+        const wasBusy = busy;
+        busy = true;
+        if (btn) btn.textContent = "Speak Now (3s)...";
+        if (hint) hint.textContent = `Recording ${name}'s voice for 3 seconds — say a sentence naturally...`;
+        const chunks = [];
+        const mime = pickMimeType();
+        const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        const blob = await new Promise((resolve) => {
+          rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || "audio/mp4" }));
+          rec.start(120);
+          setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 3100);
+        });
+        if (tempStream) tempStream.getTracks().forEach(t => t.stop());
+        busy = wasBusy;
+        if (btn) btn.textContent = "Record 3s Sample";
+        const vp = await extractVoiceprintFromBlob(blob);
+        if (!vp) {
+          if (hint) hint.textContent = "Voice too quiet or short — try again speaking clearly for 3 seconds.";
+          return;
+        }
+        lastVoiceprint = vp;
+        upsertSpeakerVoiceprint(name, vp);
+        addUniqueMemoryFact(`Speaker enrolled: ${name}`);
+        saveMemoryStore();
+        renderMemoryUi();
+        if (hint) hint.textContent = `Saved voiceprint for ${name} (${Math.round(vp.pitchHz || 0)} Hz).`;
+        addMsg("system", `Enrolled voice for ${name}.`);
+      } catch (err) {
+        if (btn) btn.textContent = "Record 3s Sample";
+        busy = false;
+        if (hint) hint.textContent = "Enroll failed: " + (err && err.message ? err.message : err);
+      }
+    }
+
+    loadSpeakersStore();
 
     function loadPersistentMemory() {
       try {
@@ -931,6 +1339,13 @@
       if (!memoryEnabled || !text) return;
       const t = text.trim();
       let changed = false;
+      const spkAssign = t.match(/\b(?:remember\s+my\s+voice\s+as|assign\s+(?:my|this)\s+voice\s+to|my\s+voice\s+is|this\s+is)\s+([A-Za-z][A-Za-z' -]{1,22})(?:\s+speaking)?\b/i);
+      if (spkAssign && lastVoiceprint && spkAssign[1]) {
+        const spkName = spkAssign[1].trim();
+        if (!/^(great|good|bad|cool|awesome|funny|weird|loud|quiet)$/i.test(spkName)) {
+          upsertSpeakerVoiceprint(spkName, lastVoiceprint);
+        }
+      }
       const explicit = t.match(/\b(?:remember(?:\s+that)?|don'?t\s+forget(?:\s+that)?)\s+(.{4,120})/i);
       if (explicit && addUniqueMemoryFact(explicit[1])) changed = true;
       const myInfo = t.match(/\b(my\s+(?:name|car|truck|wife|husband|partner|kid|dog|job|work|favorite|favourite|commute)\s+(?:is|'s)\s+[^.!?]{2,80})/i);
@@ -1002,7 +1417,9 @@
         if (parsed.heard && userTurnIdx >= 0 && history[userTurnIdx]) {
           const heard = String(parsed.heard).trim().slice(0, 400);
           if (heard) {
-            history[userTurnIdx].text = heard;
+            quickExtractMemory(heard);
+            const spkPrefix = (speakerRecEnabled && activeSpeaker && activeSpeaker.name) ? `${activeSpeaker.name}: ` : "";
+            history[userTurnIdx].text = spkPrefix + heard;
             saveHistoryStore();
           }
         }
@@ -1063,6 +1480,7 @@
       localStorage.removeItem(HIST_STORE_KEY);
       localStorage.removeItem(MEM_STORE_KEY);
       localStorage.removeItem(SUM_STORE_KEY);
+      localStorage.removeItem(SPEAKERS_STORE_KEY);
       location.reload();
     }
 
@@ -2123,6 +2541,13 @@
       setKitt("T", 0, 180, 0, true);
 
       try {
+        try {
+          const vp = await extractVoiceprintFromBlob(blob);
+          if (vp) {
+            lastVoiceprint = vp;
+            identifySpeakerFromVoiceprint(vp);
+          }
+        } catch {}
         const c = saveCfg();
         if (c.provider === "openai") {
           await runOpenAiPipeline({ blob }, c);
@@ -2239,12 +2664,24 @@
       return " LONG-TERM MEMORY (" + parts.join(" | ") + ") — Use these memories naturally when relevant like a friend who remembers previous drives and conversations.";
     }
 
+    function getSpeakerPromptContext() {
+      const names = enrolledSpeakers.map(s => s.name);
+      const parts = [];
+      if (names.length) parts.push("Known enrolled speakers: " + names.join(", ") + ".");
+      if (speakerRecEnabled && activeSpeaker && activeSpeaker.name) {
+        parts.push(`Current speaker identified by voice: ${activeSpeaker.name} (${Math.round(activeSpeaker.confidence * 100)}% match). Address them naturally by name when appropriate and remember preferences specifically for ${activeSpeaker.name}.`);
+      } else if (speakerRecEnabled && names.length && lastVoiceprint) {
+        parts.push("Current speaker is unrecognized (not one of the enrolled voices).");
+      }
+      return parts.length ? " " + parts.join(" ") : "";
+    }
+
     function buildSystemPrompt(c) {
       const name = (c.charName || "KITT").trim();
       const base = (c.charPrompt || SYSTEM_PROMPT).trim();
       const hasName = base.toLowerCase().includes(name.toLowerCase());
       const prefix = hasName ? base : `Your name is ${name}. ${base}`;
-      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getMemoryPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getSpeakerPromptContext() + getMemoryPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
     }
 
     async function testCharacterSample() {
@@ -2474,9 +2911,10 @@
       if (input.blob) {
         const b64 = await blobToBase64(input.blob);
         const mime = (input.blob.type || "audio/mp4").split(";")[0];
+        const spkTag = (speakerRecEnabled && activeSpeaker && activeSpeaker.name) ? ` (Voice match: ${activeSpeaker.name})` : "";
         parts.push({ inlineData: { mimeType: mime, data: b64 } });
-        parts.push({ text: "Respond directly to what the user just asked in this audio." });
-        addMsg("user", "(Voice message)");
+        parts.push({ text: "Respond directly to what the user just asked in this audio." + spkTag });
+        addMsg("user", (speakerRecEnabled && activeSpeaker && activeSpeaker.name) ? `${activeSpeaker.name}: (Voice message)` : "(Voice message)");
       } else {
         const q = input.text;
         if (/\b(weather|forecast|temperature|rain|snow)\b/i.test(q)) {
@@ -2535,7 +2973,8 @@
       if (!reply) throw new Error("Empty response from Gemini.");
 
       if (input.text) quickExtractMemory(input.text);
-      const userTurnIdx = appendHistoryTurn("user", input.text || "(spoken question)");
+      const spkPrefix = (speakerRecEnabled && activeSpeaker && activeSpeaker.name) ? `${activeSpeaker.name}: ` : "";
+      const userTurnIdx = appendHistoryTurn("user", spkPrefix + (input.text || "(spoken question)"));
       appendHistoryTurn("model", reply);
       addMsg("assistant", reply);
 
