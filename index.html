@@ -222,6 +222,7 @@
     <div class="badges">
       <span id="bCyd" class="badge ok">Display: iPhone</span>
       <span id="bHost" class="badge ok">iPhone Standalone</span>
+      <span id="bGps" class="badge" onclick="requestGpsLocation(true)" style="cursor:pointer;">GPS: Off</span>
       <span id="bState" class="badge">IDLE</span>
       <span class="badge ok">Internet: Live</span>
     </div>
@@ -443,6 +444,15 @@
       </div>
 
       <div>
+        <label>Phone GPS Location (Weather, Traffic &amp; Nearby Places)</label>
+        <div class="row">
+          <button type="button" id="btnGpsToggle" onclick="toggleGpsTracking()">GPS: Enabled</button>
+          <button type="button" onclick="requestGpsLocation(true)">Refresh GPS</button>
+        </div>
+        <div id="gpsHint" style="font-size:0.76rem;color:var(--muted);margin-top:4px;">Allows KITT to know your real-time city, speed, and nearby places while driving.</div>
+      </div>
+
+      <div>
         <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
         <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
           oninput="document.getElementById('lblDelay').textContent=this.value"
@@ -586,6 +596,12 @@
     let savedAudioOutId = cfg.phoneAudioOut || "";
     let savedAudioInId = cfg.phoneAudioIn || "";
     let savedIosVoiceUri = cfg.iosVoiceUri || "";
+    let gpsEnabled = cfg.gpsEnabled !== false;
+    let gpsState = cfg.lastGps || null;
+    let gpsWatchId = null;
+    let lastGeoAt = 0;
+    let lastGeoLat = 0;
+    let lastGeoLon = 0;
     onLinkModeChange(false);
     onProviderChange(false);
     onTtsServiceChange(false);
@@ -632,6 +648,8 @@
         phoneAudioOut: document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "",
         iosVoiceUri: document.getElementById("selIosVoice") ? document.getElementById("selIosVoice").value : (savedIosVoiceUri || ""),
         delayMs: parseInt(document.getElementById("rngDelay").value || "0", 10),
+        gpsEnabled: gpsEnabled,
+        lastGps: gpsState,
         theme: 0
       };
       localStorage.setItem("car_voice_cfg", JSON.stringify(next));
@@ -1626,6 +1644,7 @@
         }
         try {
           await initAudioAndMic();
+          if (gpsEnabled) requestGpsLocation(false);
           started = true;
           muted = false;
           sendCydCmd("LINK:IPHONE");
@@ -1831,23 +1850,176 @@
       await submitUserText(text);
     }
 
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const r = 6371, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return 2 * r * Math.asin(Math.sqrt(a));
+    }
+
+    function updateGpsUi() {
+      const b = document.getElementById("bGps");
+      const btn = document.getElementById("btnGpsToggle");
+      const hint = document.getElementById("gpsHint");
+      if (btn) btn.textContent = gpsEnabled ? "GPS: Enabled" : "GPS: Paused";
+      if (!gpsEnabled) {
+        if (b) { b.textContent = "GPS: Off"; b.className = "badge"; }
+        if (hint) hint.textContent = "Phone GPS tracking paused.";
+        return;
+      }
+      if (gpsState && typeof gpsState.lat === "number") {
+        const place = [gpsState.locality, gpsState.city, gpsState.region].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 2).join(", ");
+        if (b) { b.textContent = "GPS: " + (gpsState.city || gpsState.locality || "Locked"); b.className = "badge ok"; }
+        if (hint) {
+          const spd = gpsState.speedMph > 2 ? ` • ${Math.round(gpsState.speedMph)} mph` : "";
+          hint.textContent = `GPS locked: ${place || "Coordinates ready"} (${gpsState.lat.toFixed(4)}, ${gpsState.lon.toFixed(4)}${spd})`;
+        }
+      } else {
+        if (b) { b.textContent = "GPS: Tap to link"; b.className = "badge warn"; }
+      }
+    }
+
+    async function reverseGeocodeGps(lat, lon) {
+      const now = Date.now();
+      const movedKm = (lastGeoAt > 0) ? haversineKm(lastGeoLat, lastGeoLon, lat, lon) : 999;
+      if (movedKm < 0.7 && (now - lastGeoAt) < 300000 && gpsState && gpsState.city) return;
+      lastGeoAt = now;
+      lastGeoLat = lat;
+      lastGeoLon = lon;
+      try {
+        const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+        if (!r.ok) return;
+        const d = await r.json();
+        if (gpsState) {
+          gpsState.city = d.city || d.locality || gpsState.city || "";
+          gpsState.locality = d.locality || "";
+          gpsState.region = d.principalSubdivision || "";
+          gpsState.countryCode = (d.countryCode || "").toUpperCase();
+          gpsState.countryName = d.countryName || "";
+          saveCfg();
+          updateGpsUi();
+        }
+      } catch {}
+    }
+
+    function applyGpsPosition(pos) {
+      if (!pos || !pos.coords) return;
+      const c = pos.coords;
+      const spdMps = (typeof c.speed === "number" && c.speed >= 0) ? c.speed : 0;
+      gpsState = {
+        ...(gpsState || {}),
+        lat: c.latitude,
+        lon: c.longitude,
+        accuracy: Math.round(c.accuracy || 0),
+        speedMph: spdMps * 2.23694,
+        speedKmh: spdMps * 3.6,
+        updatedAt: Date.now()
+      };
+      updateGpsUi();
+      saveCfg();
+      reverseGeocodeGps(c.latitude, c.longitude);
+    }
+
+    function startGpsWatch() {
+      if (!gpsEnabled || !navigator.geolocation || gpsWatchId !== null) return;
+      try {
+        gpsWatchId = navigator.geolocation.watchPosition(
+          applyGpsPosition,
+          () => {},
+          { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+        );
+      } catch {}
+    }
+
+    function requestGpsLocation(forceFresh = false) {
+      if (!navigator.geolocation) {
+        const hint = document.getElementById("gpsHint");
+        if (hint) hint.textContent = "Geolocation is not supported in this browser.";
+        return;
+      }
+      if (!window.isSecureContext) {
+        const hint = document.getElementById("gpsHint");
+        if (hint) hint.textContent = "iPhone Safari requires https:// for GPS location.";
+        return;
+      }
+      gpsEnabled = true;
+      updateGpsUi();
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          applyGpsPosition(pos);
+          startGpsWatch();
+        },
+        (err) => {
+          const b = document.getElementById("bGps");
+          const hint = document.getElementById("gpsHint");
+          if (b) { b.textContent = "GPS: Blocked"; b.className = "badge warn"; }
+          if (hint) hint.textContent = "Location permission denied (" + (err && err.message ? err.message : "check iOS Settings -> Safari -> Location") + ").";
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: forceFresh ? 0 : 120000 }
+      );
+    }
+
+    function toggleGpsTracking() {
+      gpsEnabled = !gpsEnabled;
+      if (!gpsEnabled) {
+        if (gpsWatchId !== null && navigator.geolocation) {
+          try { navigator.geolocation.clearWatch(gpsWatchId); } catch {}
+          gpsWatchId = null;
+        }
+        saveCfg();
+        updateGpsUi();
+        return;
+      }
+      saveCfg();
+      requestGpsLocation(true);
+    }
+
+    function getGpsPromptContext() {
+      if (!gpsEnabled || !gpsState || typeof gpsState.lat !== "number") return "";
+      const area = [gpsState.locality, gpsState.city, gpsState.region, gpsState.countryName]
+        .filter((v, i, a) => v && a.indexOf(v) === i).join(", ");
+      const spd = gpsState.speedMph > 2 ? ` Moving at ~${Math.round(gpsState.speedMph)} mph (${Math.round(gpsState.speedKmh)} km/h).` : "";
+      return ` User's live iPhone GPS location: ${area ? area + " " : ""}(lat ${gpsState.lat.toFixed(4)}, lon ${gpsState.lon.toFixed(4)}, accuracy ~${gpsState.accuracy || 0}m).${spd} Use this exact location for weather, traffic, nearby places, and distance questions unless they specify another city.`;
+    }
+
+    updateGpsUi();
+    (async () => {
+      try {
+        if (gpsEnabled && navigator.permissions && navigator.permissions.query) {
+          const gp = await navigator.permissions.query({ name: "geolocation" });
+          if (gp && gp.state === "granted") requestGpsLocation(false);
+        }
+      } catch {}
+    })();
+
     async function fetchBrowserWeather(text) {
       try {
         const m = text.match(/(?:weather|forecast|temperature|rain|snow)\s+(?:in|for|at)\s+([a-zA-Z0-9\s,.-]{2,40})/i)
           || text.match(/\bin\s+([a-zA-Z][a-zA-Z\s,.-]{1,35})/i);
         let city = m ? m[1].split(/\b(?:and|or|headline|headlines|news|with)\b/i)[0].replace(/\b(right now|today|tonight|tomorrow|please|currently)\b/gi, "").trim() : "";
-        if (!city) {
-          const ipR = await fetch("https://ipwho.is/");
-          if (ipR.ok) city = (await ipR.json()).city || "";
+        let lat = null, lon = null, placeName = city, countryCode = "";
+        if (!city && gpsEnabled && gpsState && typeof gpsState.lat === "number") {
+          lat = gpsState.lat;
+          lon = gpsState.lon;
+          placeName = gpsState.city || gpsState.locality || "your current GPS location";
+          countryCode = gpsState.countryCode || "";
+        } else {
+          if (!city) {
+            const ipR = await fetch("https://ipwho.is/");
+            if (ipR.ok) city = (await ipR.json()).city || "";
+          }
+          if (!city) return "";
+          const gR = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`);
+          if (!gR.ok) return "";
+          const loc = (await gR.json()).results?.[0];
+          if (!loc) return "";
+          lat = loc.latitude;
+          lon = loc.longitude;
+          placeName = loc.name;
+          countryCode = loc.country_code || "";
         }
-        if (!city) return "";
-        const gR = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`);
-        if (!gR.ok) return "";
-        const loc = (await gR.json()).results?.[0];
-        if (!loc) return "";
-        const isUs = (loc.country_code || "").toUpperCase() === "US";
+        const isUs = countryCode.toUpperCase() === "US";
         const fR = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}` +
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
           `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m` +
           `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto` +
           `&temperature_unit=${isUs ? "fahrenheit" : "celsius"}&wind_speed_unit=${isUs ? "mph" : "kmh"}`
@@ -1856,7 +2028,7 @@
         const fc = await fR.json();
         const cur = fc.current || {};
         const unit = isUs ? "degrees Fahrenheit" : "degrees Celsius";
-        return `Live weather for ${loc.name}: ${cur.temperature_2m} ${unit}, feels like ${cur.apparent_temperature} ${unit}, humidity ${cur.relative_humidity_2m}%, wind ${cur.wind_speed_10m} ${isUs ? "mph" : "km/h"}.`;
+        return `Live weather for ${placeName}: ${cur.temperature_2m} ${unit}, feels like ${cur.apparent_temperature} ${unit}, humidity ${cur.relative_humidity_2m}%, wind ${cur.wind_speed_10m} ${isUs ? "mph" : "km/h"}.`;
       } catch {
         return "";
       }
@@ -1914,8 +2086,8 @@
         ...history.slice(-12),
         { role: "user", parts }
       ];
-      const sysText = SYSTEM_PROMPT + (c.voiceStyle === "jarvis" ? " Lean slightly into calm, dry, clever British JARVIS warmth—natural and effortless, never theatrical." : "") + " Current local time: " + new Date().toLocaleString() + ".";
-      const wantsSearch = !liveCtx && (input.blob || /\b(news|today|latest|current|price|score|weather|who|what|when)\b/i.test(input.text || ""));
+      const sysText = SYSTEM_PROMPT + (c.voiceStyle === "jarvis" ? " Lean slightly into calm, dry, clever British JARVIS warmth—natural and effortless, never theatrical." : "") + getGpsPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+      const wantsSearch = !liveCtx && (input.blob || /\b(near me|nearby|closest|nearest|around here|local|where am i|traffic|restaurants|coffee|gas|petrol|directions|distance|how far|news|today|latest|current|price|score|weather|who|what|when)\b/i.test(input.text || ""));
 
       let res = null;
       if (wantsSearch) {
@@ -2204,7 +2376,7 @@
       }
 
       const msgs = [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: SYSTEM_PROMPT + getGpsPromptContext() + " Current local time: " + new Date().toLocaleString() + "." },
         ...history.slice(-12).map(m => ({ role: m.role === "model" ? "assistant" : m.role, content: m.parts?.[0]?.text || m.content })),
         { role: "user", content: userText }
       ];
