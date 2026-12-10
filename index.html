@@ -301,6 +301,7 @@
       <span id="bCyd" class="badge ok">Display: iPhone</span>
       <span id="bHost" class="badge ok">iPhone Standalone</span>
       <span id="bGps" class="badge" onclick="requestGpsLocation(true)" style="cursor:pointer;">GPS: Off</span>
+      <span id="bCgm" class="badge" onclick="onCgmBadgeTap()" style="display:none;cursor:pointer;">G7: --</span>
       <span id="bSpeaker" class="badge" onclick="document.getElementById('cfgPanel').open=true" style="cursor:pointer;">Speaker: --</span>
       <span id="bState" class="badge">IDLE</span>
       <span class="badge ok">Internet: Live</span>
@@ -311,6 +312,7 @@
     <div class="fs-hud-top" onclick="resetFsHudTimer()" onchange="resetFsHudTimer()">
       <div class="row" style="flex:0 0 auto;gap:6px;">
         <span id="fsStateBadge" class="badge">IDLE</span>
+        <span id="fsCgmBadge" class="badge" style="display:none;">G7: --</span>
         <span id="fsSpeakerBadge" class="badge">Speaker: --</span>
         <span id="fsGameBadge" class="badge" style="display:none;">Game</span>
       </div>
@@ -680,6 +682,35 @@
         <input id="inpYtKey" type="password" placeholder="Optional AIza... (built-in search works without key)" onchange="saveCfg()" />
       </div>
 
+      <div style="border-top:1px solid #202536;padding-top:8px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
+        <label>Dexcom G7 / Blood Sugar (CGM)</label>
+        <div class="row">
+          <select id="selCgmSource" onchange="onCgmConfigChange()" style="flex:2;">
+            <option value="off">Off</option>
+            <option value="dexcom_ous">Dexcom G7 Share (UK / EU / Outside US)</option>
+            <option value="dexcom_us">Dexcom G7 Share (US)</option>
+            <option value="dexcom_jp">Dexcom G7 Share (Japan)</option>
+            <option value="nightscout">Nightscout Server URL</option>
+          </select>
+          <select id="selCgmUnit" onchange="onCgmUnitChange()" style="flex:1;">
+            <option value="mmol">mmol/L</option>
+            <option value="mgdl">mg/dL</option>
+          </select>
+        </div>
+        <div id="boxCgmDexcom" style="display:none;flex-direction:column;gap:6px;">
+          <input id="inpCgmUser" placeholder="Dexcom Share username or email..." autocomplete="off" onchange="saveCfg()" />
+          <input id="inpCgmPass" type="password" placeholder="Dexcom Share password (saved only on iPhone)" onchange="saveCfg()" />
+        </div>
+        <div id="boxCgmNightscout" style="display:none;flex-direction:column;gap:6px;">
+          <input id="inpNsUrl" placeholder="Nightscout URL (e.g. https://my-site.herokuapp.com)" autocomplete="off" onchange="saveCfg()" />
+          <input id="inpNsToken" type="password" placeholder="Optional Nightscout access token / API secret" onchange="saveCfg()" />
+        </div>
+        <div class="row">
+          <button type="button" onclick="refreshCgmReading(true)">Refresh G7 Reading</button>
+        </div>
+        <div id="cgmHint" style="font-size:0.74rem;color:var(--muted);">Connect Dexcom G7 Share (~5 min updates; requires Share ON with 1 follower in G7 app) or Nightscout so you can ask KITT your sugar level. Informational only—use your Dexcom G7 app for dosing.</div>
+      </div>
+
       <div>
         <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
         <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
@@ -847,6 +878,13 @@
     document.getElementById("inpOpenaiKey").value = cfg.openaiKey || "";
     document.getElementById("selOpenaiVoice").value = cfg.openaiVoice || "onyx";
     if (document.getElementById("inpYtKey")) document.getElementById("inpYtKey").value = cfg.ytKey || "";
+    const defaultCgmUnit = cfg.cgmUnit || (/^en-US$/i.test(navigator.language || "") ? "mgdl" : "mmol");
+    if (document.getElementById("selCgmSource")) document.getElementById("selCgmSource").value = cfg.cgmSource || "off";
+    if (document.getElementById("selCgmUnit")) document.getElementById("selCgmUnit").value = defaultCgmUnit;
+    if (document.getElementById("inpCgmUser")) document.getElementById("inpCgmUser").value = cfg.cgmUser || "";
+    if (document.getElementById("inpCgmPass")) document.getElementById("inpCgmPass").value = cfg.cgmPass || "";
+    if (document.getElementById("inpNsUrl")) document.getElementById("inpNsUrl").value = cfg.nsUrl || "";
+    if (document.getElementById("inpNsToken")) document.getElementById("inpNsToken").value = cfg.nsToken || "";
     document.getElementById("rngDelay").value = cfg.delayMs ?? 0;
     document.getElementById("lblDelay").textContent = cfg.delayMs ?? 0;
     const initThresh = Math.max(0.008, Math.min(0.120, parseFloat(cfg.micThresh ?? 0.028) || 0.028));
@@ -926,6 +964,12 @@
         openaiKey: document.getElementById("inpOpenaiKey").value.trim(),
         openaiVoice: document.getElementById("selOpenaiVoice").value,
         ytKey: document.getElementById("inpYtKey") ? document.getElementById("inpYtKey").value.trim() : "",
+        cgmSource: document.getElementById("selCgmSource") ? document.getElementById("selCgmSource").value : "off",
+        cgmUnit: document.getElementById("selCgmUnit") ? document.getElementById("selCgmUnit").value : "mmol",
+        cgmUser: document.getElementById("inpCgmUser") ? document.getElementById("inpCgmUser").value.trim() : "",
+        cgmPass: document.getElementById("inpCgmPass") ? document.getElementById("inpCgmPass").value : "",
+        nsUrl: document.getElementById("inpNsUrl") ? document.getElementById("inpNsUrl").value.trim().replace(/\/+$/, "") : "",
+        nsToken: document.getElementById("inpNsToken") ? document.getElementById("inpNsToken").value.trim() : "",
         phoneAudioIn: document.getElementById("selPhoneAudioIn").value || savedAudioInId || "",
         phoneAudioOut: document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "",
         iosVoiceUri: document.getElementById("selIosVoice") ? document.getElementById("selIosVoice").value : (savedIosVoiceUri || ""),
@@ -3534,12 +3578,258 @@
       return false;
     }
 
+    // ========================================================
+    // Dexcom G7 Share & Nightscout CGM Reader
+    // ========================================================
+    const DEXCOM_BASE = {
+      dexcom_us:  { url: "https://share2.dexcom.com/ShareWebServices/Services",    appId: "d89443d2-327c-4a6f-89e5-496bbb0317db" },
+      dexcom_ous: { url: "https://shareous1.dexcom.com/ShareWebServices/Services", appId: "d89443d2-327c-4a6f-89e5-496bbb0317db" },
+      dexcom_jp:  { url: "https://share.dexcom.jp/ShareWebServices/Services",      appId: "d8665ade-9673-4e27-9ff6-92db4ce13d13" }
+    };
+    const DEXCOM_TREND_NUM = ["None", "DoubleUp", "SingleUp", "FortyFiveUp", "Flat", "FortyFiveDown", "SingleDown", "DoubleDown", "NotComputable", "RateOutOfRange"];
+    const CGM_TREND_INFO = {
+      None:           { arrow: "",   desc: "steady" },
+      DoubleUp:       { arrow: "↑↑", desc: "rising rapidly" },
+      SingleUp:       { arrow: "↑",  desc: "rising" },
+      FortyFiveUp:    { arrow: "↗",  desc: "rising slowly" },
+      Flat:           { arrow: "→",  desc: "steady" },
+      FortyFiveDown:  { arrow: "↘",  desc: "falling slowly" },
+      SingleDown:     { arrow: "↓",  desc: "falling" },
+      DoubleDown:     { arrow: "↓↓", desc: "falling rapidly" },
+      NotComputable:  { arrow: "?",  desc: "uncertain trend" },
+      RateOutOfRange: { arrow: "!",  desc: "out of range" }
+    };
+
+    let cgmSession = { source: "", accountId: "", sessionId: "" };
+    let cgmState = { readings: [], fetchedAt: 0, error: "" };
+
+    function parseDexcomTrend(raw) {
+      let key = raw;
+      if (typeof raw === "number") key = DEXCOM_TREND_NUM[raw] || "None";
+      else if (typeof raw === "string" && /^\d+$/.test(raw.trim())) key = DEXCOM_TREND_NUM[parseInt(raw, 10)] || "None";
+      return CGM_TREND_INFO[key] || CGM_TREND_INFO.None;
+    }
+
+    function parseDexcomTimestamp(wt) {
+      const m = String(wt || "").match(/\/Date\((\d+)/);
+      return m ? parseInt(m[1], 10) : 0;
+    }
+
+    function formatCgmVal(mgdl, unit) {
+      if (unit === "mmol") return (Math.round((mgdl / 18.0182) * 10) / 10).toFixed(1) + " mmol/L";
+      return Math.round(mgdl) + " mg/dL";
+    }
+
+    function cgmConfigActive(c = saveCfg()) {
+      if (!c || c.cgmSource === "off") return false;
+      if (c.cgmSource === "nightscout") return !!c.nsUrl;
+      return !!(c.cgmUser && c.cgmPass);
+    }
+
+    function updateCgmUi() {
+      const c = saveCfg();
+      const src = c.cgmSource || "off";
+      const boxDx = document.getElementById("boxCgmDexcom");
+      const boxNs = document.getElementById("boxCgmNightscout");
+      if (boxDx) boxDx.style.display = src.startsWith("dexcom") ? "flex" : "none";
+      if (boxNs) boxNs.style.display = src === "nightscout" ? "flex" : "none";
+
+      const b = document.getElementById("bCgm");
+      const fsB = document.getElementById("fsCgmBadge");
+      const hint = document.getElementById("cgmHint");
+
+      if (src === "off") {
+        if (b) b.style.display = "none";
+        if (fsB) fsB.style.display = "none";
+        return;
+      }
+
+      if (cgmState.readings.length) {
+        const latest = cgmState.readings[0];
+        const txt = `G7: ${formatCgmVal(latest.mgdl, c.cgmUnit)} ${latest.trend.arrow}`.trim();
+        const isWarn = latest.mgdl < 70 || latest.mgdl > 250;
+        const cls = "badge " + (isWarn ? "warn" : "ok");
+        for (const el of [b, fsB]) {
+          if (el) { el.style.display = "inline-block"; el.textContent = txt; el.className = cls; }
+        }
+        if (hint) {
+          const mins = Math.max(0, Math.round((Date.now() - latest.ts) / 60000));
+          hint.textContent = `Latest reading: ${formatCgmVal(latest.mgdl, c.cgmUnit)} (${latest.mgdl} mg/dL), ${latest.trend.desc} • ${mins} min ago. Informational only.`;
+        }
+      } else {
+        for (const el of [b, fsB]) {
+          if (el) { el.style.display = "inline-block"; el.textContent = cgmState.error ? "G7: Err" : "G7: --"; el.className = "badge warn"; }
+        }
+        if (hint && cgmState.error) hint.textContent = cgmState.error;
+      }
+    }
+
+    function onCgmConfigChange() {
+      cgmSession = { source: "", accountId: "", sessionId: "" };
+      cgmState = { readings: [], fetchedAt: 0, error: "" };
+      saveCfg();
+      updateCgmUi();
+      if (cgmConfigActive()) refreshCgmReading(true);
+    }
+
+    function onCgmUnitChange() {
+      saveCfg();
+      updateCgmUi();
+    }
+
+    function onCgmBadgeTap() {
+      if (cgmConfigActive()) refreshCgmReading(true);
+      else document.getElementById("cfgPanel").open = true;
+    }
+
+    async function dexcomPost(baseUrl, path, body) {
+      const r = await fetch(`${baseUrl}/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const raw = await r.text();
+      let data = null;
+      try { data = JSON.parse(raw); } catch { data = raw; }
+      if (!r.ok || (data && typeof data === "object" && data.Code)) {
+        const msg = (data && data.Message) ? data.Message : `HTTP ${r.status}`;
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    async function fetchDexcomShareReadings(c) {
+      const ep = DEXCOM_BASE[c.cgmSource];
+      if (!ep) throw new Error("Unsupported Dexcom region.");
+      if (!c.cgmUser || !c.cgmPass) throw new Error("Enter Dexcom Share username and password.");
+
+      const ensureSession = async (forceAuth) => {
+        if (!forceAuth && cgmSession.sessionId && cgmSession.source === c.cgmSource) return cgmSession.sessionId;
+        const accId = await dexcomPost(ep.url, "General/AuthenticatePublisherAccount", {
+          accountName: c.cgmUser,
+          password: c.cgmPass,
+          applicationId: ep.appId
+        });
+        if (!accId || accId === "00000000-0000-0000-0000-000000000000") {
+          throw new Error("Invalid Dexcom Share login (or Share not enabled).");
+        }
+        const sessId = await dexcomPost(ep.url, "General/LoginPublisherAccountById", {
+          accountId: accId,
+          password: c.cgmPass,
+          applicationId: ep.appId
+        });
+        if (!sessId || sessId === "00000000-0000-0000-0000-000000000000") {
+          throw new Error("Dexcom Share session rejected.");
+        }
+        cgmSession = { source: c.cgmSource, accountId: accId, sessionId: sessId };
+        return sessId;
+      };
+
+      let sid = await ensureSession(false);
+      let rows;
+      try {
+        rows = await dexcomPost(ep.url, "Publisher/ReadPublisherLatestGlucoseValues", {
+          sessionId: sid,
+          minutes: 1440,
+          maxCount: 6
+        });
+      } catch {
+        sid = await ensureSession(true);
+        rows = await dexcomPost(ep.url, "Publisher/ReadPublisherLatestGlucoseValues", {
+          sessionId: sid,
+          minutes: 1440,
+          maxCount: 6
+        });
+      }
+      if (!Array.isArray(rows) || !rows.length) {
+        throw new Error("No recent Dexcom Share readings — ensure Share is ON with at least 1 active follower in the G7 app.");
+      }
+      return rows.map(row => ({
+        mgdl: Number(row.Value),
+        trend: parseDexcomTrend(row.Trend),
+        ts: parseDexcomTimestamp(row.WT || row.ST || row.DT) || Date.now()
+      })).filter(r => r.mgdl > 0);
+    }
+
+    async function fetchNightscoutReadings(c) {
+      let base = (c.nsUrl || "").trim().replace(/\/+$/, "");
+      if (!/^https?:\/\//i.test(base)) base = "https://" + base;
+      const tok = c.nsToken ? `&token=${encodeURIComponent(c.nsToken)}` : "";
+      const r = await fetch(`${base}/api/v1/entries/sgv.json?count=6${tok}`);
+      if (!r.ok) throw new Error(`Nightscout HTTP ${r.status}`);
+      const rows = await r.json();
+      if (!Array.isArray(rows) || !rows.length) throw new Error("No Nightscout SGV entries found.");
+      return rows.map(row => ({
+        mgdl: Number(row.sgv),
+        trend: parseDexcomTrend(row.direction),
+        ts: Number(row.date) || Date.parse(row.dateString || "") || Date.now()
+      })).filter(r => r.mgdl > 0);
+    }
+
+    async function refreshCgmReading(showStatus = false) {
+      const c = saveCfg();
+      if (!cgmConfigActive(c)) {
+        updateCgmUi();
+        return false;
+      }
+      try {
+        const readings = c.cgmSource === "nightscout"
+          ? await fetchNightscoutReadings(c)
+          : await fetchDexcomShareReadings(c);
+        cgmState = { readings, fetchedAt: Date.now(), error: "" };
+        updateCgmUi();
+        if (showStatus && readings.length) {
+          addMsg("system", `Dexcom G7: ${formatCgmVal(readings[0].mgdl, c.cgmUnit)} (${readings[0].trend.desc})`);
+        }
+        return true;
+      } catch (err) {
+        cgmState.error = "CGM Error: " + (err && err.message ? err.message : String(err));
+        updateCgmUi();
+        if (showStatus) addMsg("system", cgmState.error);
+        return false;
+      }
+    }
+
+    async function maybeRefreshCgmBeforeReply(text, c) {
+      if (!cgmConfigActive(c)) return;
+      const ageMs = Date.now() - (cgmState.fetchedAt || 0);
+      const explicitAsk = /\b(sugar|glucose|dexcom|cgm|blood sugar|level|levels|reading|trend|mmol|mg)\b/i.test(text || "");
+      if (ageMs > (explicitAsk ? 20000 : 120000) || !cgmState.readings.length) {
+        await refreshCgmReading(false).catch(() => {});
+      }
+    }
+
+    function getCgmPromptContext() {
+      const c = saveCfg();
+      if (!cgmConfigActive(c) || !cgmState.readings.length) return "";
+      const latest = cgmState.readings[0];
+      const minsAgo = Math.max(0, Math.round((Date.now() - latest.ts) / 60000));
+      const primary = formatCgmVal(latest.mgdl, c.cgmUnit);
+      const secondary = formatCgmVal(latest.mgdl, c.cgmUnit === "mmol" ? "mgdl" : "mmol");
+      let deltaStr = "";
+      if (cgmState.readings.length >= 2) {
+        const prev = cgmState.readings[1];
+        const dMg = latest.mgdl - prev.mgdl;
+        const dVal = c.cgmUnit === "mmol" ? (Math.round((dMg / 18.0182) * 10) / 10).toFixed(1) : Math.round(dMg);
+        deltaStr = `, change vs previous: ${dMg >= 0 ? "+" : ""}${dVal}`;
+      }
+      return ` LIVE DEXCOM G7 GLUCOSE: Current reading is ${primary} (${secondary}), trend ${latest.trend.desc}${deltaStr}, measured ${minsAgo} minutes ago. Report clearly in ${c.cgmUnit === "mmol" ? "mmol/L" : "mg/dL"} when asked; mention briefly to confirm with the official Dexcom app before treatment decisions if trending extreme.`;
+    }
+
+    setTimeout(() => {
+      updateCgmUi();
+      if (cgmConfigActive()) refreshCgmReading(false);
+    }, 350);
+    setInterval(() => {
+      if (cgmConfigActive()) refreshCgmReading(false);
+    }, 180000);
+
     function buildSystemPrompt(c) {
       const name = (c.charName || "KITT").trim();
       const base = (c.charPrompt || SYSTEM_PROMPT).trim();
       const hasName = base.toLowerCase().includes(name.toLowerCase());
       const prefix = hasName ? base : `Your name is ${name}. ${base}`;
-      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getSpeakerPromptContext() + getMemoryPromptContext() + getGameAndMediaPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
+      return prefix + SPOKEN_RULES_SUFFIX + getGpsPromptContext() + getCgmPromptContext() + getSpeakerPromptContext() + getMemoryPromptContext() + getGameAndMediaPromptContext() + " Current local time: " + new Date().toLocaleString() + ".";
     }
 
     async function testCharacterSample() {
@@ -3767,6 +4057,7 @@
       let liveCtx = "";
 
       if (input.blob) {
+        await maybeRefreshCgmBeforeReply("dexcom glucose", c);
         const b64 = await blobToBase64(input.blob);
         const mime = (input.blob.type || "audio/mp4").split(";")[0];
         const spkTag = (speakerRecEnabled && activeSpeaker && activeSpeaker.name) ? ` (Voice match: ${activeSpeaker.name})` : "";
@@ -3775,6 +4066,7 @@
         addMsg("user", (speakerRecEnabled && activeSpeaker && activeSpeaker.name) ? `${activeSpeaker.name}: (Voice message)` : "(Voice message)");
       } else {
         const q = input.text;
+        await maybeRefreshCgmBeforeReply(q, c);
         if (/\b(weather|forecast|temperature|rain|snow)\b/i.test(q)) {
           liveCtx = await fetchBrowserWeather(q);
         } else if (/\b(who is|what is|when|where|wikipedia|history)\b/i.test(q)) {
@@ -4074,6 +4366,7 @@
       let userText = input.text || "";
 
       if (input.blob) {
+        await maybeRefreshCgmBeforeReply("dexcom glucose", c);
         const ext = (input.blob.type || "").includes("mp4") ? "mp4" : "webm";
         const fd = new FormData();
         fd.append("file", input.blob, `speech.${ext}`);
@@ -4089,6 +4382,8 @@
         userText = (await sttRes.json()).text?.trim() || "";
         if (!userText) return;
         addMsg("user", userText);
+      } else {
+        await maybeRefreshCgmBeforeReply(userText, c);
       }
 
       const msgs = [
