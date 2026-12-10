@@ -78,7 +78,8 @@
     .fs-hud-top, .fs-hud-bottom { display: none; }
     body.fs-kitt { overflow: hidden; padding: 0; background: #000; }
     body.fs-kitt > :not(#kittCard):not(#ytDock) { display: none !important; }
-    body.fs-kitt #ytDock:not(.yt-hud-show) {
+    body.fs-kitt #ytDock:not(.yt-hud-show),
+    body:not(.fs-kitt):not(.tab-media) #ytDock {
       position: fixed !important;
       left: -10px !important;
       top: -10px !important;
@@ -318,6 +319,78 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .app-tabs {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      background: #0d0f15;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 5px;
+    }
+    .tab-btn {
+      padding: 9px 4px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-align: center;
+    }
+    .tab-btn.active {
+      background: #230c0c;
+      border-color: #8a1d19;
+      color: #fff;
+    }
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tab-pane.active { display: flex; }
+    .sub-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .sub-tab-btn {
+      padding: 8px 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #12151f;
+      color: var(--muted);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+    .sub-tab-btn.active {
+      background: #241012;
+      border-color: #a91009;
+      color: #ff9c8a;
+    }
+    .sub-pane {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .sub-pane.active { display: flex; }
+    .card-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: #eef0f6;
+    }
     label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
     .composer { display: flex; gap: 8px; }
     .composer input { flex: 1; }
@@ -331,7 +404,7 @@
       <span id="bHost" class="badge ok">iPhone Standalone</span>
       <span id="bGps" class="badge" onclick="requestGpsLocation(true)" style="cursor:pointer;">GPS: Off</span>
       <span id="bCgm" class="badge" onclick="onCgmBadgeTap()" style="display:none;cursor:pointer;">G7: --</span>
-      <span id="bSpeaker" class="badge" onclick="document.getElementById('cfgPanel').open=true" style="cursor:pointer;">Speaker: --</span>
+      <span id="bSpeaker" class="badge" onclick="switchMainTab('settings','memory')" style="cursor:pointer;">Speaker: --</span>
       <span id="bState" class="badge">IDLE</span>
       <span id="bDiag" class="badge ok" onclick="openDiagPanel()" style="cursor:pointer;">Health: OK</span>
       <span id="bNet" class="badge ok">Internet: Live</span>
@@ -381,35 +454,58 @@
     </div>
   </div>
 
-  <button id="btnMain" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
-  <div class="mic-meter-wrap">
-    <div class="mic-meter-bar"><div id="micMeterFill" class="mic-meter-fill"></div><div id="micThreshTick" class="mic-thresh-tick"></div></div>
-    <div id="listenStatus" class="listen-status">Tap above once for hands-free auto-listening</div>
-  </div>
+  <audio id="btRouteAudio" playsinline></audio>
+  <audio id="ttsAudioEl" playsinline style="display:none"></audio>
 
-  <div class="row">
-    <button id="btnMute" onclick="toggleMute()">Mute Mic</button>
-    <button id="btnPtt" onclick="toggleTalkMode()">Mode: Hands-Free</button>
-    <button type="button" onclick="toggleFullscreenKitt(true, false)" style="background:#1a0c0c;border-color:#5a1d1d;">Graphic Only</button>
-    <button type="button" onclick="resetSession()">Reset</button>
-  </div>
-  <div class="row" style="align-items:center;">
-    <select id="selVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;">
-      <option value="en_GB-alan-medium">Alan — British Male (Natural)</option>
-      <option value="en_GB-northern_english_male-medium">Northern UK — Warm British Male</option>
-      <option value="en_US-ryan-medium">Ryan — American Male (Crisp)</option>
-      <option value="en_US-joe-medium">Joe — American Male (Deep Relaxed)</option>
-      <option value="en_US-hfc_male-medium">HFC Male — Smooth Studio Male</option>
-      <option value="en_GB-cori-medium">Cori — British Female (Natural)</option>
-      <option value="en_GB-alba-medium">Alba — Scottish Female (Warm)</option>
-      <option value="en_US-lessac-medium">Lessac — American Female (Studio)</option>
-      <option value="en_US-amy-medium">Amy — American Female (Friendly)</option>
-      <option value="en_US-hfc_female-medium">HFC Female — Smooth Studio Female</option>
-    </select>
-    <button type="button" onclick="speakPhoneVoiceSample()" style="flex:1;">Test Voice</button>
-  </div>
-  <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Alan — Free Natural Neural TTS (No API Key)</div>
+  <nav class="app-tabs" aria-label="App Sections">
+    <button type="button" id="tabBtn-drive" class="tab-btn active" onclick="switchMainTab('drive')">Drive</button>
+    <button type="button" id="tabBtn-media" class="tab-btn" onclick="switchMainTab('media')">Media</button>
+    <button type="button" id="tabBtn-audio" class="tab-btn" onclick="switchMainTab('audio')">Audio</button>
+    <button type="button" id="tabBtn-settings" class="tab-btn" onclick="switchMainTab('settings')">Settings</button>
+    <button type="button" id="tabBtn-diag" class="tab-btn" onclick="switchMainTab('diag')">Fix</button>
+  </nav>
 
+  <!-- TAB 1: DRIVE (Main Voice, Voice Picker & Chat) -->
+  <section id="tab-drive" class="tab-pane active">
+    <button id="btnMain" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
+    <div class="mic-meter-wrap">
+      <div class="mic-meter-bar"><div id="micMeterFill" class="mic-meter-fill"></div><div id="micThreshTick" class="mic-thresh-tick"></div></div>
+      <div id="listenStatus" class="listen-status">Tap above once for hands-free auto-listening</div>
+    </div>
+
+    <div class="row">
+      <button id="btnMute" onclick="toggleMute()">Mute Mic</button>
+      <button id="btnPtt" onclick="toggleTalkMode()">Mode: Hands-Free</button>
+      <button type="button" onclick="toggleFullscreenKitt(true, false)" style="background:#1a0c0c;border-color:#5a1d1d;">Graphic Only</button>
+      <button type="button" onclick="resetSession()">Reset</button>
+    </div>
+
+    <div class="row" style="align-items:center;">
+      <select id="selVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;">
+        <option value="en_GB-alan-medium">Alan — British Male (Natural)</option>
+        <option value="en_GB-northern_english_male-medium">Northern UK — Warm British Male</option>
+        <option value="en_US-ryan-medium">Ryan — American Male (Crisp)</option>
+        <option value="en_US-joe-medium">Joe — American Male (Deep Relaxed)</option>
+        <option value="en_US-hfc_male-medium">HFC Male — Smooth Studio Male</option>
+        <option value="en_GB-cori-medium">Cori — British Female (Natural)</option>
+        <option value="en_GB-alba-medium">Alba — Scottish Female (Warm)</option>
+        <option value="en_US-lessac-medium">Lessac — American Female (Studio)</option>
+        <option value="en_US-amy-medium">Amy — American Female (Friendly)</option>
+        <option value="en_US-hfc_female-medium">HFC Female — Smooth Studio Female</option>
+      </select>
+      <button type="button" onclick="speakPhoneVoiceSample()" style="flex:1;">Test Voice</button>
+    </div>
+    <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Alan — Free Natural Neural TTS (No API Key)</div>
+
+    <div id="chatLog" class="chat-log"></div>
+
+    <form class="composer" onsubmit="sendTyped(event)">
+      <input id="txtAsk" placeholder="Ask anything (live internet)..." autocomplete="off" />
+      <button type="submit" style="background:#a91009;border-color:#e82319;">Send</button>
+    </form>
+  </section>
+
+  <!-- YOUTUBE DOCK (Direct child of body so audio keeps playing across tabs & Graphic Only) -->
   <div id="ytDock" class="yt-dock" onclick="resetFsHudTimer()" oninput="resetFsHudTimer()">
     <div class="yt-head">
       <div style="display:flex;align-items:center;gap:8px;">
@@ -438,12 +534,13 @@
     </div>
   </div>
 
-  <details id="gamesPanel">
-    <summary style="display:flex;justify-content:space-between;align-items:center;">
-      <span>Voice Games (Trivia, 20Q, Word Chain, Riddles)</span>
-      <span id="gameScoreBadge" class="badge">Idle</span>
-    </summary>
-    <div class="cfg">
+  <!-- TAB 2: MEDIA (Voice Games paired below YouTube Music) -->
+  <section id="tab-media" class="tab-pane">
+    <div id="gamesPanel" class="card-box">
+      <div class="card-title">
+        <span>Voice Games</span>
+        <span id="gameScoreBadge" class="badge">Idle</span>
+      </div>
       <div class="game-pills">
         <button type="button" onclick="startGame('trivia')">Trivia</button>
         <button type="button" onclick="startGame('20q')">20 Questions</button>
@@ -464,15 +561,14 @@
           <button type="button" onclick="stopGame(true)" style="background:#2b0b0b;border-color:#8a2323;color:#ff9b9b;">Stop</button>
         </div>
       </div>
-      <div style="font-size:0.76rem;color:var(--muted);">Play hands-free while driving — tap a mode above or say "Let's play Trivia" / "Play 20 Questions".</div>
+      <div style="font-size:0.76rem;color:var(--muted);">Play hands-free while driving — tap a mode or say "Let's play Trivia".</div>
     </div>
-  </details>
+  </section>
 
-  <details open>
-    <summary>Phone &amp; Car Audio (Input + Output)</summary>
-    <div class="cfg">
-      <audio id="btRouteAudio" playsinline></audio>
-      <audio id="ttsAudioEl" playsinline style="display:none"></audio>
+  <!-- TAB 3: AUDIO (Car Audio Routing & Mic Sensitivity) -->
+  <section id="tab-audio" class="tab-pane">
+    <div class="card-box">
+      <div class="card-title"><span>Phone &amp; Car Audio</span></div>
       <div>
         <label>Microphone Input</label>
         <select id="selPhoneAudioIn" onchange="onPhoneAudioInChange()">
@@ -495,39 +591,206 @@
         <button type="button" onclick="testPhoneBtAudio()">Test Audio</button>
       </div>
       <div id="btRouteMsg" style="font-size:0.78rem;color:var(--muted);">Using Phone Speaker &amp; Mic, or switch to Car USB / Bluetooth above.</div>
-      <div style="border-top:1px solid #202536;padding-top:8px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
-        <label>Mic Sensitivity &amp; Noise Gate (Red Line on Meter)</label>
-        <div class="row">
-          <button type="button" onclick="applyMicPreset('quiet')">Quiet Room</button>
-          <button type="button" onclick="applyMicPreset('normal')">Normal / Car</button>
-          <button type="button" onclick="applyMicPreset('noisy')">Loud Highway</button>
-        </div>
-        <div>
-          <label>Noise Gate Threshold (<span id="lblMicThresh">0.028</span> — higher = less sensitive)</label>
-          <input id="rngMicThresh" type="range" min="0.008" max="0.120" step="0.002" value="0.028"
-            oninput="onMicTuningInput()" onchange="saveCfg()" />
-        </div>
-        <div>
-          <label>Voice vs Ambient Boost (<span id="lblVadMult">3.0</span>x background)</label>
-          <input id="rngVadMult" type="range" min="1.6" max="6.0" step="0.2" value="3.0"
-            oninput="onMicTuningInput()" onchange="saveCfg()" />
-        </div>
-        <div>
-          <label>End-of-Speech Pause (<span id="lblSilenceMs">900</span> ms)</label>
-          <input id="rngSilenceMs" type="range" min="400" max="2000" step="100" value="900"
-            oninput="onMicTuningInput()" onchange="saveCfg()" />
-        </div>
-        <button type="button" onclick="recalibrateMicNoise()">Re-Calibrate Room / Car Noise</button>
+      <div>
+        <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
+        <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
+          oninput="document.getElementById('lblDelay').textContent=this.value"
+          onchange="saveCfg()" />
       </div>
     </div>
-  </details>
 
-  <details id="diagPanel">
-    <summary style="display:flex;justify-content:space-between;align-items:center;">
-      <span>Error Diagnostics &amp; Auto-Fix</span>
-      <span id="diagBadge" class="badge ok">OK</span>
-    </summary>
-    <div class="cfg">
+    <div class="card-box">
+      <div class="card-title"><span>Mic Sensitivity &amp; Noise Gate</span></div>
+      <div class="row">
+        <button type="button" onclick="applyMicPreset('quiet')">Quiet Room</button>
+        <button type="button" onclick="applyMicPreset('normal')">Normal / Car</button>
+        <button type="button" onclick="applyMicPreset('noisy')">Loud Highway</button>
+      </div>
+      <div>
+        <label>Noise Gate Threshold (<span id="lblMicThresh">0.028</span> — higher = less sensitive)</label>
+        <input id="rngMicThresh" type="range" min="0.008" max="0.120" step="0.002" value="0.028"
+          oninput="onMicTuningInput()" onchange="saveCfg()" />
+      </div>
+      <div>
+        <label>Voice vs Ambient Boost (<span id="lblVadMult">3.0</span>x background)</label>
+        <input id="rngVadMult" type="range" min="1.6" max="6.0" step="0.2" value="3.0"
+          oninput="onMicTuningInput()" onchange="saveCfg()" />
+      </div>
+      <div>
+        <label>End-of-Speech Pause (<span id="lblSilenceMs">900</span> ms)</label>
+        <input id="rngSilenceMs" type="range" min="400" max="2000" step="100" value="900"
+          oninput="onMicTuningInput()" onchange="saveCfg()" />
+      </div>
+      <button type="button" onclick="recalibrateMicNoise()">Re-Calibrate Room / Car Noise</button>
+    </div>
+  </section>
+
+  <!-- TAB 4: SETTINGS (Clean 4 Sub-Tabs) -->
+  <section id="tab-settings" class="tab-pane">
+    <div id="cfgPanel" class="card-box">
+      <div class="sub-tabs" aria-label="Settings Categories">
+        <button type="button" id="subBtn-ai" class="sub-tab-btn active" onclick="switchSettingsTab('ai')">AI &amp; Link</button>
+        <button type="button" id="subBtn-char" class="sub-tab-btn" onclick="switchSettingsTab('char')">Character</button>
+        <button type="button" id="subBtn-memory" class="sub-tab-btn" onclick="switchSettingsTab('memory')">Memory</button>
+        <button type="button" id="subBtn-sensors" class="sub-tab-btn" onclick="switchSettingsTab('sensors')">GPS &amp; G7</button>
+      </div>
+
+      <div id="sub-ai" class="sub-pane active">
+        <div>
+          <label>Mode (iPhone Standalone or Optional CYD Link)</label>
+          <select id="selLinkMode" onchange="onLinkModeChange()">
+            <option value="standalone">iPhone Only (Standalone — No CYD Needed)</option>
+            <option value="mqtt">Cloud MQTT Relay (Optional CYD Pair Code)</option>
+            <option value="direct">Direct CYD Wi-Fi (VOICE-CYD — No Password)</option>
+          </select>
+        </div>
+        <div id="boxDirectLink">
+          <label>Direct CYD IP</label>
+          <div class="row">
+            <input id="inpDirectHost" value="192.168.4.1" onchange="saveCfg()" />
+            <button type="button" onclick="connectDirectWs()" style="max-width:125px;">Connect Direct</button>
+          </div>
+        </div>
+        <div id="boxMqttLink">
+          <label>CYD 6-Char Pair Code (shown on CYD screen)</label>
+          <div class="row">
+            <input id="inpPair" placeholder="e.g. ADE314" style="text-transform:uppercase;letter-spacing:2px;font-weight:700;" />
+            <button type="button" onclick="connectMqtt()" style="max-width:110px;">Link CYD</button>
+          </div>
+        </div>
+        <div>
+          <label>AI Provider (runs on iPhone 4G/5G)</label>
+          <select id="selProvider" onchange="onProviderChange()">
+            <option value="gemini">Google Gemini (Live Google Search + Free Tier)</option>
+            <option value="openai">OpenAI (Whisper + GPT-4o-mini Search)</option>
+          </select>
+        </div>
+        <div id="boxGemini">
+          <label>Gemini API Key (saved only on this iPhone)</label>
+          <input id="inpGeminiKey" type="password" placeholder="AIza..." onchange="saveCfg()" />
+        </div>
+        <div id="boxOpenai" style="display:none">
+          <label>OpenAI API Key (saved only on this iPhone)</label>
+          <input id="inpOpenaiKey" type="password" placeholder="sk-..." onchange="saveCfg()" />
+        </div>
+        <div>
+          <label>YouTube Data API Key (Optional Backup)</label>
+          <input id="inpYtKey" type="password" placeholder="Optional AIza... (built-in search works without key)" onchange="saveCfg()" />
+        </div>
+        <div class="row">
+          <button type="button" onclick="sendCydCmd('UI:CONNECT')">CYD Pair Screen</button>
+          <button type="button" onclick="sendCydCmd('UI:VOICE_SELECT')">CYD Voices</button>
+          <button type="button" onclick="clearChat()">Clear Chat</button>
+        </div>
+        <div class="row">
+          <button type="button" onclick="resetSession()">Reset Voice &amp; Chat</button>
+          <button type="button" onclick="factoryResetApp()" style="background:#2b0b0b;border-color:#8a2323;color:#ff9b9b;">Reset All Settings</button>
+        </div>
+      </div>
+
+      <div id="sub-char" class="sub-pane">
+        <div>
+          <label>Character Preset</label>
+          <select id="selCharPreset" onchange="onCharPresetChange()">
+            <option value="kitt">KITT — Sleek 80s Supercar Co-Pilot</option>
+            <option value="jarvis">JARVIS — Witty British Strategist</option>
+            <option value="funny_friend">Funny Friend — Sarcastic Shotgun Buddy</option>
+            <option value="noir">Midnight Noir — Moody Detective AI</option>
+            <option value="coach">Turbo Hype — Bold Energy Co-Pilot</option>
+            <option value="custom">Custom Character (Editable Below)</option>
+          </select>
+        </div>
+        <div>
+          <label>Character Name</label>
+          <input id="inpCharName" placeholder="e.g. KITT, JARVIS, Spike..." oninput="onCharEdited(false)" onchange="onCharEdited(true)" />
+        </div>
+        <div>
+          <label>Character Personality / Behavior Prompt</label>
+          <textarea id="txtCharPrompt" rows="4" placeholder="Describe who your AI is, how they talk, their humor, attitude, or rules..." oninput="onCharEdited(false)" onchange="onCharEdited(true)"></textarea>
+        </div>
+        <div style="display:none;">
+          <input id="inpVoiceCue" onchange="saveCfg()" />
+        </div>
+        <div class="row">
+          <button type="button" onclick="resetCharPreset()">Reset Preset</button>
+          <button type="button" onclick="testCharacterSample()">Test Character</button>
+        </div>
+      </div>
+
+      <div id="sub-memory" class="sub-pane">
+        <div>
+          <label>Long-Term Memory &amp; Previous Interactions</label>
+          <div class="row" style="margin-bottom:6px;">
+            <button type="button" id="btnMemToggle" onclick="toggleMemoryEnabled()">Memory: ON</button>
+            <button type="button" onclick="clearLongTermMemory()">Clear Memory</button>
+          </div>
+          <textarea id="txtMemoryNotes" rows="4" placeholder="Remembered facts, preferences &amp; past session highlights appear here automatically (or add your own, one per line)..." oninput="onMemoryNotesEdited()" onchange="onMemoryNotesEdited()"></textarea>
+          <div id="memSummaryHint" style="font-size:0.74rem;color:var(--muted);margin-top:4px;">Remembers previous chats and key facts across reloads.</div>
+        </div>
+        <div style="border-top:1px solid #202536;padding-top:8px;">
+          <label>Voice Recognition &amp; Speaker Names</label>
+          <div class="row" style="margin-bottom:6px;">
+            <button type="button" id="btnSpkRecToggle" onclick="toggleSpeakerRec()">Voice ID: ON</button>
+            <button type="button" onclick="clearEnrolledSpeakers()">Clear Voices</button>
+          </div>
+          <input id="inpSpkName" placeholder="Speaker name (e.g. Daniel, Sarah)..." style="margin-bottom:6px;" />
+          <div class="row" style="margin-bottom:6px;">
+            <button type="button" id="btnEnrollSpk" onclick="enrollNewVoiceFromMic()">Record 3s Sample</button>
+            <button type="button" onclick="assignLastVoiceToName()">Assign Last Voice</button>
+          </div>
+          <div id="spkHint" style="font-size:0.74rem;color:var(--muted);margin-bottom:6px;">Enroll 2+ people so KITT recognizes who is speaking and addresses them by name.</div>
+          <div id="spkList" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+      </div>
+
+      <div id="sub-sensors" class="sub-pane">
+        <div>
+          <label>Phone GPS Location (Weather, Traffic &amp; Nearby Places)</label>
+          <div class="row">
+            <button type="button" id="btnGpsToggle" onclick="toggleGpsTracking()">GPS: Enabled</button>
+            <button type="button" onclick="requestGpsLocation(true)">Refresh GPS</button>
+          </div>
+          <div id="gpsHint" style="font-size:0.76rem;color:var(--muted);margin-top:4px;">Allows KITT to know your real-time city, speed, and nearby places while driving.</div>
+        </div>
+        <div style="border-top:1px solid #202536;padding-top:8px;display:flex;flex-direction:column;gap:8px;">
+          <label>Dexcom G7 / Blood Sugar (CGM)</label>
+          <div class="row">
+            <select id="selCgmSource" onchange="onCgmConfigChange()" style="flex:2;">
+              <option value="off">Off</option>
+              <option value="dexcom_ous">Dexcom G7 Share (UK / EU / Outside US)</option>
+              <option value="dexcom_us">Dexcom G7 Share (US)</option>
+              <option value="dexcom_jp">Dexcom G7 Share (Japan)</option>
+              <option value="nightscout">Nightscout Server URL</option>
+            </select>
+            <select id="selCgmUnit" onchange="onCgmUnitChange()" style="flex:1;">
+              <option value="mmol">mmol/L</option>
+              <option value="mgdl">mg/dL</option>
+            </select>
+          </div>
+          <div id="boxCgmDexcom" style="display:none;flex-direction:column;gap:6px;">
+            <input id="inpCgmUser" placeholder="Dexcom Share username or email..." autocomplete="off" onchange="saveCfg()" />
+            <input id="inpCgmPass" type="password" placeholder="Dexcom Share password (saved only on iPhone)" onchange="saveCfg()" />
+          </div>
+          <div id="boxCgmNightscout" style="display:none;flex-direction:column;gap:6px;">
+            <input id="inpNsUrl" placeholder="Nightscout URL (e.g. https://my-site.herokuapp.com)" autocomplete="off" onchange="saveCfg()" />
+            <input id="inpNsToken" type="password" placeholder="Optional Nightscout access token / API secret" onchange="saveCfg()" />
+          </div>
+          <div class="row">
+            <button type="button" onclick="refreshCgmReading(true)">Refresh G7 Reading</button>
+          </div>
+          <div id="cgmHint" style="font-size:0.74rem;color:var(--muted);">Safari cannot pair directly to Dexcom G7 Bluetooth. Use either Dexcom Share (via Dexcom G7 app) OR xDrip4iOS in Primary mode uploading to Nightscout (no official G7 app needed). Informational only—never use for dosing.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: FIX (Error Diagnostics & Auto-Fix) -->
+  <section id="tab-diag" class="tab-pane">
+    <div id="diagPanel" class="card-box">
+      <div class="card-title">
+        <span>Error Diagnostics &amp; Auto-Fix</span>
+        <span id="diagBadge" class="badge ok">OK</span>
+      </div>
       <div class="row">
         <button type="button" onclick="runFullDiagnostics(true)">Run Full Check</button>
         <button type="button" onclick="autoFixAllIssues()" style="background:#a91009;border-color:#e82319;">Auto-Fix All</button>
@@ -544,175 +807,7 @@
       </div>
       <div id="diagLogBox" class="diag-log">No errors recorded yet.</div>
     </div>
-  </details>
-
-  <div id="chatLog" class="chat-log"></div>
-
-  <form class="composer" onsubmit="sendTyped(event)">
-    <input id="txtAsk" placeholder="Ask anything (live internet)..." autocomplete="off" />
-    <button type="submit" style="background:#a91009;border-color:#e82319;">Send</button>
-  </form>
-
-  <details id="cfgPanel">
-    <summary>Setup: CYD Pair Code &amp; Cloud AI Key</summary>
-    <div class="cfg">
-      <div>
-        <label>Mode (iPhone Standalone or Optional CYD Link)</label>
-        <select id="selLinkMode" onchange="onLinkModeChange()">
-          <option value="standalone">iPhone Only (Standalone — No CYD Needed)</option>
-          <option value="mqtt">Cloud MQTT Relay (Optional CYD Pair Code)</option>
-          <option value="direct">Direct CYD Wi-Fi (VOICE-CYD — No Password)</option>
-        </select>
-      </div>
-
-      <div id="boxDirectLink">
-        <label>Direct CYD IP</label>
-        <div class="row">
-          <input id="inpDirectHost" value="192.168.4.1" onchange="saveCfg()" />
-          <button type="button" onclick="connectDirectWs()" style="max-width:125px;">Connect Direct</button>
-        </div>
-      </div>
-
-      <div id="boxMqttLink">
-        <label>CYD 6-Char Pair Code (shown on CYD screen)</label>
-        <div class="row">
-          <input id="inpPair" placeholder="e.g. ADE314" style="text-transform:uppercase;letter-spacing:2px;font-weight:700;" />
-          <button type="button" onclick="connectMqtt()" style="max-width:110px;">Link CYD</button>
-        </div>
-      </div>
-
-      <div>
-        <label>AI Provider (runs on iPhone 4G/5G)</label>
-        <select id="selProvider" onchange="onProviderChange()">
-          <option value="gemini">Google Gemini (Live Google Search + Free Tier)</option>
-          <option value="openai">OpenAI (Whisper + GPT-4o-mini Search)</option>
-        </select>
-      </div>
-
-      <div id="boxGemini">
-        <label>Gemini API Key (saved only on this iPhone)</label>
-        <input id="inpGeminiKey" type="password" placeholder="AIza..." onchange="saveCfg()" />
-      </div>
-
-      <div id="boxOpenai" style="display:none">
-        <label>OpenAI API Key (saved only on this iPhone)</label>
-        <input id="inpOpenaiKey" type="password" placeholder="sk-..." onchange="saveCfg()" />
-      </div>
-
-      <div>
-        <label>Character Preset</label>
-        <select id="selCharPreset" onchange="onCharPresetChange()">
-          <option value="kitt">KITT — Sleek 80s Supercar Co-Pilot</option>
-          <option value="jarvis">JARVIS — Witty British Strategist</option>
-          <option value="funny_friend">Funny Friend — Sarcastic Shotgun Buddy</option>
-          <option value="noir">Midnight Noir — Moody Detective AI</option>
-          <option value="coach">Turbo Hype — Bold Energy Co-Pilot</option>
-          <option value="custom">Custom Character (Editable Below)</option>
-        </select>
-      </div>
-      <div>
-        <label>Character Name</label>
-        <input id="inpCharName" placeholder="e.g. KITT, JARVIS, Spike..." oninput="onCharEdited(false)" onchange="onCharEdited(true)" />
-      </div>
-      <div>
-        <label>Character Personality / Behavior Prompt</label>
-        <textarea id="txtCharPrompt" rows="4" placeholder="Describe who your AI is, how they talk, their humor, attitude, or rules..." oninput="onCharEdited(false)" onchange="onCharEdited(true)"></textarea>
-      </div>
-      <div>
-        <label>Optional Voice Delivery Cue (TTS Tone)</label>
-        <input id="inpVoiceCue" placeholder="Optional: e.g. Speak like a sarcastic 80s detective..." onchange="saveCfg()" />
-      </div>
-      <div class="row">
-        <button type="button" onclick="resetCharPreset()">Reset Preset</button>
-        <button type="button" onclick="testCharacterSample()">Test Character</button>
-      </div>
-
-      <div>
-        <label>Phone GPS Location (Weather, Traffic &amp; Nearby Places)</label>
-        <div class="row">
-          <button type="button" id="btnGpsToggle" onclick="toggleGpsTracking()">GPS: Enabled</button>
-          <button type="button" onclick="requestGpsLocation(true)">Refresh GPS</button>
-        </div>
-        <div id="gpsHint" style="font-size:0.76rem;color:var(--muted);margin-top:4px;">Allows KITT to know your real-time city, speed, and nearby places while driving.</div>
-      </div>
-
-      <div>
-        <label>Long-Term Memory &amp; Previous Interactions</label>
-        <div class="row" style="margin-bottom:6px;">
-          <button type="button" id="btnMemToggle" onclick="toggleMemoryEnabled()">Memory: ON</button>
-          <button type="button" onclick="clearLongTermMemory()">Clear Memory</button>
-        </div>
-        <textarea id="txtMemoryNotes" rows="4" placeholder="Remembered facts, preferences &amp; past session highlights appear here automatically (or add your own, one per line)..." oninput="onMemoryNotesEdited()" onchange="onMemoryNotesEdited()"></textarea>
-        <div id="memSummaryHint" style="font-size:0.74rem;color:var(--muted);margin-top:4px;">Remembers previous chats and key facts across reloads.</div>
-      </div>
-
-      <div>
-        <label>Voice Recognition &amp; Speaker Names</label>
-        <div class="row" style="margin-bottom:6px;">
-          <button type="button" id="btnSpkRecToggle" onclick="toggleSpeakerRec()">Voice ID: ON</button>
-          <button type="button" onclick="clearEnrolledSpeakers()">Clear Voices</button>
-        </div>
-        <input id="inpSpkName" placeholder="Speaker name (e.g. Daniel, Sarah)..." style="margin-bottom:6px;" />
-        <div class="row" style="margin-bottom:6px;">
-          <button type="button" id="btnEnrollSpk" onclick="enrollNewVoiceFromMic()">Record 3s Sample</button>
-          <button type="button" onclick="assignLastVoiceToName()">Assign Last Voice</button>
-        </div>
-        <div id="spkHint" style="font-size:0.74rem;color:var(--muted);margin-bottom:6px;">Enroll 2+ people so KITT recognizes who is speaking and addresses them by name.</div>
-        <div id="spkList" style="display:flex;flex-direction:column;gap:6px;"></div>
-      </div>
-
-      <div>
-        <label>YouTube Data API Key (Optional Backup)</label>
-        <input id="inpYtKey" type="password" placeholder="Optional AIza... (built-in search works without key)" onchange="saveCfg()" />
-      </div>
-
-      <div style="border-top:1px solid #202536;padding-top:8px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
-        <label>Dexcom G7 / Blood Sugar (CGM)</label>
-        <div class="row">
-          <select id="selCgmSource" onchange="onCgmConfigChange()" style="flex:2;">
-            <option value="off">Off</option>
-            <option value="dexcom_ous">Dexcom G7 Share (UK / EU / Outside US)</option>
-            <option value="dexcom_us">Dexcom G7 Share (US)</option>
-            <option value="dexcom_jp">Dexcom G7 Share (Japan)</option>
-            <option value="nightscout">Nightscout Server URL</option>
-          </select>
-          <select id="selCgmUnit" onchange="onCgmUnitChange()" style="flex:1;">
-            <option value="mmol">mmol/L</option>
-            <option value="mgdl">mg/dL</option>
-          </select>
-        </div>
-        <div id="boxCgmDexcom" style="display:none;flex-direction:column;gap:6px;">
-          <input id="inpCgmUser" placeholder="Dexcom Share username or email..." autocomplete="off" onchange="saveCfg()" />
-          <input id="inpCgmPass" type="password" placeholder="Dexcom Share password (saved only on iPhone)" onchange="saveCfg()" />
-        </div>
-        <div id="boxCgmNightscout" style="display:none;flex-direction:column;gap:6px;">
-          <input id="inpNsUrl" placeholder="Nightscout URL (e.g. https://my-site.herokuapp.com)" autocomplete="off" onchange="saveCfg()" />
-          <input id="inpNsToken" type="password" placeholder="Optional Nightscout access token / API secret" onchange="saveCfg()" />
-        </div>
-        <div class="row">
-          <button type="button" onclick="refreshCgmReading(true)">Refresh G7 Reading</button>
-        </div>
-        <div id="cgmHint" style="font-size:0.74rem;color:var(--muted);">Safari cannot pair directly to Dexcom G7 Bluetooth. Use either Dexcom Share (via Dexcom G7 app) OR xDrip4iOS in Primary mode uploading to Nightscout (no official G7 app needed). Informational only—never use for dosing.</div>
-      </div>
-
-      <div>
-        <label>Car Bluetooth Lip-Sync Delay (<span id="lblDelay">150</span> ms)</label>
-        <input id="rngDelay" type="range" min="0" max="400" step="10" value="150"
-          oninput="document.getElementById('lblDelay').textContent=this.value"
-          onchange="saveCfg()" />
-      </div>
-
-      <div class="row">
-        <button type="button" onclick="sendCydCmd('UI:CONNECT')">Show CYD Pair Screen</button>
-        <button type="button" onclick="sendCydCmd('UI:VOICE_SELECT')">CYD Voice Selector</button>
-        <button type="button" onclick="clearChat()">Clear History</button>
-      </div>
-      <div class="row">
-        <button type="button" onclick="resetSession()">Reset Voice &amp; Chat</button>
-        <button type="button" onclick="factoryResetApp()" style="background:#2b0b0b;border-color:#8a2323;color:#ff9b9b;">Reset All Settings</button>
-      </div>
-    </div>
-  </details>
+  </section>
 
   <script>
     const SYSTEM_PROMPT =
@@ -895,6 +990,31 @@
     onProviderChange(false);
     setVoiceEngineHint(getVoiceProfile(initVoiceId).label);
 
+    function switchMainTab(tabName, subTab = "") {
+      const valid = ["drive", "media", "audio", "settings", "diag"];
+      const t = valid.includes(tabName) ? tabName : "drive";
+      for (const k of valid) {
+        const pane = document.getElementById("tab-" + k);
+        const btn = document.getElementById("tabBtn-" + k);
+        if (pane) pane.classList.toggle("active", k === t);
+        if (btn) btn.classList.toggle("active", k === t);
+      }
+      document.body.classList.toggle("tab-media", t === "media");
+      if (t === "settings" && subTab) switchSettingsTab(subTab);
+      if (t === "diag" && typeof runFullDiagnostics === "function") runFullDiagnostics(false);
+    }
+
+    function switchSettingsTab(subTab) {
+      const valid = ["ai", "char", "memory", "sensors"];
+      const s = valid.includes(subTab) ? subTab : "ai";
+      for (const k of valid) {
+        const pane = document.getElementById("sub-" + k);
+        const btn = document.getElementById("subBtn-" + k);
+        if (pane) pane.classList.toggle("active", k === s);
+        if (btn) btn.classList.toggle("active", k === s);
+      }
+    }
+
     if (!cfg.geminiKey && !cfg.openaiKey) {
       if (location.port === "8765" || location.hostname === "127.0.0.1" || location.hostname === "localhost") {
         fetch("/api/phone_defaults").then(r => r.ok ? r.json() : null).then(d => {
@@ -902,13 +1022,13 @@
           if (d.pair_code) document.getElementById("inpPair").value = d.pair_code;
           if (d.gemini_key) {
             document.getElementById("inpGeminiKey").value = d.gemini_key;
-            document.getElementById("cfgPanel").open = false;
+            switchMainTab("drive");
           }
           saveCfg();
           if (document.getElementById("selLinkMode").value === "mqtt" && d.pair_code && !cydLinked) connectMqtt();
         }).catch(() => {});
       } else {
-        document.getElementById("cfgPanel").open = true;
+        switchMainTab("settings", "ai");
       }
     }
 
@@ -2605,8 +2725,8 @@
       if (!started) {
         const c = saveCfg();
         if (!c.geminiKey && !c.openaiKey) {
-          document.getElementById("cfgPanel").open = true;
-          addMsg("system", "Please enter a Gemini or OpenAI API key in Setup first.");
+          switchMainTab("settings", "ai");
+          addMsg("system", "Please enter a Gemini or OpenAI API key in Settings -> AI & Link first.");
           return;
         }
         try {
@@ -2964,8 +3084,7 @@
         playerScore: 0,
         kittScore: 0
       };
-      const panel = document.getElementById("gamesPanel");
-      if (panel && !isFullscreenKitt) panel.open = true;
+      if (!isFullscreenKitt) switchMainTab("media");
       renderGameUi();
     }
 
@@ -3588,7 +3707,7 @@
 
     function onCgmBadgeTap() {
       if (cgmConfigActive()) refreshCgmReading(true);
-      else document.getElementById("cfgPanel").open = true;
+      else switchMainTab("settings", "sensors");
     }
 
     async function dexcomPost(baseUrl, path, body) {
@@ -4659,12 +4778,7 @@
     let diagIssueCount = 0;
 
     function openDiagPanel() {
-      const p = document.getElementById("diagPanel");
-      if (p) {
-        p.open = true;
-        p.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-      runFullDiagnostics(false);
+      switchMainTab("diag");
     }
 
     function updateDiagBadges(issueCount = diagIssueCount) {
@@ -4758,8 +4872,8 @@
 
     async function runFullDiagnostics(openPanel = false) {
       if (openPanel) {
-        const p = document.getElementById("diagPanel");
-        if (p) p.open = true;
+        const pane = document.getElementById("tab-diag");
+        if (pane && !pane.classList.contains("active")) switchMainTab("diag");
       }
       const c = saveCfg();
       const rows = [];
