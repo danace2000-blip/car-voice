@@ -289,6 +289,35 @@
       border: 1px solid #4d1c20;
     }
     .game-active-box.active { display: flex; }
+    .diag-list { display: flex; flex-direction: column; gap: 6px; }
+    .diag-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: #141722;
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+    .diag-row.ok { border-color: #1f5c35; }
+    .diag-row.warn { border-color: #6b4312; }
+    .diag-row.err { border-color: #7d1e1e; background: #1e0d0f; }
+    .diag-log {
+      max-height: 150px;
+      overflow-y: auto;
+      background: #0b0d12;
+      border: 1px solid #202536;
+      border-radius: 8px;
+      padding: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      line-height: 1.4;
+      color: #b7bfd4;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
     label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
     .composer { display: flex; gap: 8px; }
     .composer input { flex: 1; }
@@ -304,7 +333,8 @@
       <span id="bCgm" class="badge" onclick="onCgmBadgeTap()" style="display:none;cursor:pointer;">G7: --</span>
       <span id="bSpeaker" class="badge" onclick="document.getElementById('cfgPanel').open=true" style="cursor:pointer;">Speaker: --</span>
       <span id="bState" class="badge">IDLE</span>
-      <span class="badge ok">Internet: Live</span>
+      <span id="bDiag" class="badge ok" onclick="openDiagPanel()" style="cursor:pointer;">Health: OK</span>
+      <span id="bNet" class="badge ok">Internet: Live</span>
     </div>
   </header>
 
@@ -317,6 +347,7 @@
         <span id="fsGameBadge" class="badge" style="display:none;">Game</span>
       </div>
       <div class="row" style="flex:0 0 auto;gap:6px;">
+        <button type="button" id="fsBtnFix" class="fs-pill-btn" onclick="autoFixAllIssues()">Auto-Fix</button>
         <button type="button" class="fs-pill-btn" onclick="resetSession()">Reset</button>
         <button type="button" class="fs-pill-btn" onclick="setFsHudOpen(false)">Hide</button>
         <button type="button" class="fs-pill-btn" onclick="toggleFullscreenKitt(false)">Setup / Chat</button>
@@ -486,6 +517,30 @@
         </div>
         <button type="button" onclick="recalibrateMicNoise()">Re-Calibrate Room / Car Noise</button>
       </div>
+    </div>
+  </details>
+
+  <details id="diagPanel">
+    <summary style="display:flex;justify-content:space-between;align-items:center;">
+      <span>Error Diagnostics &amp; Auto-Fix</span>
+      <span id="diagBadge" class="badge ok">OK</span>
+    </summary>
+    <div class="cfg">
+      <div class="row">
+        <button type="button" onclick="runFullDiagnostics(true)">Run Full Check</button>
+        <button type="button" onclick="autoFixAllIssues()" style="background:#a91009;border-color:#e82319;">Auto-Fix All</button>
+      </div>
+      <div class="row">
+        <button type="button" onclick="autoFixAudioAndMic()">Fix Audio &amp; Mic</button>
+        <button type="button" onclick="autoFixConnections()">Fix Connections</button>
+      </div>
+      <div id="diagSummary" style="font-size:0.78rem;color:var(--muted);">Auto-healing monitors audio, mic tracks, and connections automatically.</div>
+      <div id="diagChecks" class="diag-list"></div>
+      <div class="row">
+        <button type="button" onclick="copyDiagReport()">Copy Report</button>
+        <button type="button" onclick="clearDiagLog()">Clear Log</button>
+      </div>
+      <div id="diagLogBox" class="diag-log">No errors recorded yet.</div>
     </div>
   </details>
 
@@ -2733,6 +2788,7 @@
       } catch (err) {
         if (err.name !== "AbortError") {
           addMsg("system", "Error: " + err.message);
+          if (typeof recordDiag === "function") recordDiag("err", "Voice", err.message || String(err));
         }
       } finally {
         busy = false;
@@ -2772,7 +2828,10 @@
           await runGeminiPipeline({ text: clean }, c);
         }
       } catch (err) {
-        if (err.name !== "AbortError") addMsg("system", "Error: " + err.message);
+        if (err.name !== "AbortError") {
+          addMsg("system", "Error: " + err.message);
+          if (typeof recordDiag === "function") recordDiag("err", "Chat/AI", err.message || String(err));
+        }
       } finally {
         busy = false;
         setKitt(muted ? "M" : "I", 0, 0, 0, true);
@@ -4613,6 +4672,391 @@
         }
       });
     }
+
+    // ========================================================
+    // Error Diagnostic & Auto-Fix System (Audio + Connections)
+    // ========================================================
+    const diagLogEntries = [];
+    let diagIssueCount = 0;
+
+    function openDiagPanel() {
+      const p = document.getElementById("diagPanel");
+      if (p) {
+        p.open = true;
+        p.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      runFullDiagnostics(false);
+    }
+
+    function updateDiagBadges(issueCount = diagIssueCount) {
+      diagIssueCount = issueCount;
+      const bNet = document.getElementById("bNet");
+      if (bNet) {
+        bNet.textContent = navigator.onLine ? "Internet: Live" : "Internet: Offline";
+        bNet.className = "badge " + (navigator.onLine ? "ok" : "warn");
+      }
+      const label = issueCount > 0 ? `${issueCount} Issue${issueCount === 1 ? "" : "s"}` : "OK";
+      const cls = "badge " + (issueCount > 0 ? "warn" : "ok");
+      const bDiag = document.getElementById("bDiag");
+      if (bDiag) {
+        bDiag.textContent = issueCount > 0 ? `Health: ${label}` : "Health: OK";
+        bDiag.className = cls;
+      }
+      const dBadge = document.getElementById("diagBadge");
+      if (dBadge) {
+        dBadge.textContent = label;
+        dBadge.className = cls;
+      }
+      const fsFix = document.getElementById("fsBtnFix");
+      if (fsFix) {
+        fsFix.textContent = issueCount > 0 ? `Fix (${issueCount})` : "Auto-Fix";
+      }
+    }
+
+    function recordDiag(level, area, msg) {
+      const ts = new Date().toTimeString().slice(0, 8);
+      const tag = String(level || "info").toUpperCase();
+      diagLogEntries.unshift(`[${ts}] [${tag}] ${area}: ${String(msg || "").slice(0, 180)}`);
+      if (diagLogEntries.length > 40) diagLogEntries.length = 40;
+      const box = document.getElementById("diagLogBox");
+      if (box) box.textContent = diagLogEntries.join("\n");
+      if (level === "err") updateDiagBadges(Math.max(1, diagIssueCount + 1));
+    }
+
+    function clearDiagLog() {
+      diagLogEntries.length = 0;
+      const box = document.getElementById("diagLogBox");
+      if (box) box.textContent = "Diagnostic log cleared.";
+      updateDiagBadges(0);
+    }
+
+    async function copyDiagReport() {
+      const c = saveCfg();
+      const lines = [
+        `KITT Voice Diagnostic Report (${new Date().toISOString()})`,
+        `URL: ${location.origin}${location.pathname} | Secure: ${window.isSecureContext} | Online: ${navigator.onLine}`,
+        `Provider: ${c.provider} | Voice: ${c.qwenVoice} | Link: ${c.linkMode} (linked=${cydLinked})`,
+        `AudioCtx: ${audioCtx ? audioCtx.state : "none"} | Started: ${started} | Muted: ${muted} | Busy: ${busy}`,
+        `Mic Tracks: ${micStream ? micStream.getAudioTracks().map(t => `${t.readyState}/${t.enabled}`).join(",") : "none"}`,
+        `Recent Log:`,
+        ...(diagLogEntries.length ? diagLogEntries : ["(none)"])
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(lines);
+        const s = document.getElementById("diagSummary");
+        if (s) s.textContent = "Copied diagnostic report to clipboard.";
+      } catch {
+        addMsg("system", "Clipboard unavailable — see log below.");
+      }
+    }
+
+    function renderDiagRows(rows) {
+      const host = document.getElementById("diagChecks");
+      if (!host) return;
+      host.innerHTML = "";
+      let issues = 0;
+      for (const r of rows) {
+        if (r.status === "err" || r.status === "warn") issues++;
+        const div = document.createElement("div");
+        div.className = "diag-row " + r.status;
+        const left = document.createElement("div");
+        left.innerHTML = `<strong>${r.name}</strong><div style="font-size:0.72rem;color:#9aa3b8;">${r.detail}</div>`;
+        const pill = document.createElement("span");
+        pill.className = "badge " + (r.status === "ok" ? "ok" : "warn");
+        pill.textContent = r.status === "ok" ? "OK" : (r.status === "err" ? "ERROR" : "CHECK");
+        div.appendChild(left);
+        div.appendChild(pill);
+        host.appendChild(div);
+      }
+      updateDiagBadges(issues);
+      const sum = document.getElementById("diagSummary");
+      if (sum) {
+        sum.textContent = issues === 0
+          ? "All audio & connection checks passed."
+          : `Detected ${issues} issue${issues === 1 ? "" : "s"} — tap Auto-Fix All to repair automatically.`;
+      }
+    }
+
+    async function runFullDiagnostics(openPanel = false) {
+      if (openPanel) {
+        const p = document.getElementById("diagPanel");
+        if (p) p.open = true;
+      }
+      const c = saveCfg();
+      const rows = [];
+
+      // 1. HTTPS & Internet
+      if (!window.isSecureContext) {
+        rows.push({ name: "HTTPS Security", status: "err", detail: "Not HTTPS — iPhone Safari blocks mic & GPS." });
+      } else if (!navigator.onLine) {
+        rows.push({ name: "Internet Connection", status: "err", detail: "Device is offline." });
+      } else {
+        rows.push({ name: "HTTPS & Network", status: "ok", detail: "Secure HTTPS and online." });
+      }
+
+      // 2. Audio Output Engine
+      const acState = audioCtx ? audioCtx.state : "not initialized";
+      if (audioCtx && audioCtx.state === "running") {
+        rows.push({ name: "Audio Output Engine", status: "ok", detail: "AudioContext running & unlocked." });
+      } else if (started) {
+        rows.push({ name: "Audio Output Engine", status: "warn", detail: `AudioContext is ${acState} — tap Fix Audio & Mic.` });
+      } else {
+        rows.push({ name: "Audio Output Engine", status: "ok", detail: "Ready (will unlock on Start)." });
+      }
+
+      // 3. Microphone & VAD
+      const tracks = micStream ? micStream.getAudioTracks() : [];
+      const liveTrack = tracks.some(t => t.readyState === "live" && t.enabled);
+      if (!started) {
+        rows.push({ name: "Microphone", status: "ok", detail: "Standby — tap START VOICE ASSISTANT to arm." });
+      } else if (muted && ytState && ytState.playing) {
+        rows.push({ name: "Microphone", status: "ok", detail: "Paused intentionally while YouTube music plays." });
+      } else if (muted) {
+        rows.push({ name: "Microphone", status: "warn", detail: "Microphone is currently muted." });
+      } else if (useSpeechRecMode) {
+        rows.push({ name: "Microphone", status: speechRec ? "ok" : "warn", detail: speechRec ? "SpeechRecognition active." : "SpeechRecognition stopped — tap Fix Audio." });
+      } else if (!liveTrack) {
+        rows.push({ name: "Microphone", status: "err", detail: "Mic stream dropped or inactive — tap Fix Audio & Mic." });
+      } else {
+        rows.push({ name: "Microphone & VAD", status: "ok", detail: `Live (${tracks[0].label || "Default Mic"}).` });
+      }
+
+      // 4. AI Chat Provider Key + Reachability
+      const hasAiKey = c.provider === "openai" ? !!c.openaiKey : !!c.geminiKey;
+      if (!hasAiKey) {
+        rows.push({ name: `AI Provider (${c.provider})`, status: "err", detail: "API key missing in Setup." });
+      } else if (navigator.onLine) {
+        try {
+          const ctrl = new AbortController();
+          const tmr = setTimeout(() => ctrl.abort(), 5000);
+          let ok = false, code = 0;
+          if (c.provider === "openai") {
+            const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${c.openaiKey}` }, signal: ctrl.signal });
+            ok = r.ok; code = r.status;
+          } else {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(c.geminiKey)}`, { signal: ctrl.signal });
+            ok = r.ok; code = r.status;
+          }
+          clearTimeout(tmr);
+          rows.push({
+            name: `AI Provider (${c.provider})`,
+            status: ok ? "ok" : "err",
+            detail: ok ? "Key verified & reachable." : `API rejected request (HTTP ${code}) — check API key in Setup.`
+          });
+        } catch {
+          rows.push({ name: `AI Provider (${c.provider})`, status: "warn", detail: "Network timeout checking AI API." });
+        }
+      }
+
+      // 5. Qwen3 TTS Voice Server
+      if (navigator.onLine) {
+        try {
+          const ctrl = new AbortController();
+          const tmr = setTimeout(() => ctrl.abort(), 6000);
+          const r = await fetch("https://qwen-qwen3-tts.hf.space/gradio_api/info", { signal: ctrl.signal });
+          clearTimeout(tmr);
+          rows.push({
+            name: "Qwen3 TTS Server",
+            status: r.ok ? "ok" : "warn",
+            detail: r.ok ? `Online (Voice: ${c.qwenVoice || "Ryan"}).` : `Qwen3 Space returned HTTP ${r.status} (device fallback ready).`
+          });
+        } catch {
+          rows.push({ name: "Qwen3 TTS Server", status: "warn", detail: "Qwen3 Space slow/unreachable — offline fallback ready." });
+        }
+      }
+
+      // 6. Optional Dexcom G7 CGM
+      if (c.cgmSource && c.cgmSource !== "off") {
+        rows.push({
+          name: "Dexcom G7 / CGM",
+          status: cgmState.readings.length && !cgmState.error ? "ok" : "warn",
+          detail: cgmState.error || (cgmState.readings.length ? `Connected (${formatCgmVal(cgmState.readings[0].mgdl, c.cgmUnit)}).` : "No reading fetched yet.")
+        });
+      }
+
+      // 7. Optional CYD Link
+      if (c.linkMode && c.linkMode !== "standalone") {
+        rows.push({
+          name: `CYD Link (${c.linkMode})`,
+          status: cydLinked ? "ok" : "warn",
+          detail: cydLinked ? "Connected to CYD display." : "Not linked — tap Fix Connections to reconnect."
+        });
+      }
+
+      renderDiagRows(rows);
+      return rows;
+    }
+
+    async function autoFixAudioAndMic() {
+      const fixes = [];
+      try {
+        iosAudioUnlocked = false;
+        unlockIosAudioSync();
+        if (!audioCtx || audioCtx.state === "closed") {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+          fixes.push("Recreated AudioContext");
+        }
+        if (audioCtx && audioCtx.state !== "running") {
+          await audioCtx.resume();
+          fixes.push("Resumed AudioContext");
+        }
+      } catch (e) {
+        recordDiag("err", "AudioFix", e.message || "AudioContext resume failed");
+      }
+
+      try {
+        if (busy) {
+          interruptPlayback();
+          fixes.push("Cleared stuck speech/busy state");
+        }
+        if (window.speechSynthesis) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+        if (ytPausedMic && (!ytState || !ytState.playing)) {
+          ytPausedMic = false;
+          muted = false;
+          fixes.push("Cleared stale music mic pause");
+        }
+        await refreshPhoneAudioDevices();
+        await applySelectedSink();
+        fixes.push("Refreshed audio devices & output route");
+      } catch {}
+
+      if (started) {
+        try {
+          if (muted && (!ytState || !ytState.playing)) {
+            muted = false;
+            const bm = document.getElementById("btnMute");
+            if (bm) bm.textContent = "Mute Mic";
+            fixes.push("Unmuted microphone");
+          }
+          vadCalibReset = true;
+          if (useSpeechRecMode) {
+            stopPhoneSpeechRec();
+            startPhoneSpeechRec();
+            fixes.push("Restarted SpeechRecognition");
+          } else {
+            await switchPhoneMicStream();
+            await ensureListeningReady();
+            fixes.push("Rebuilt microphone stream & recalibrated noise floor");
+          }
+        } catch (e) {
+          recordDiag("err", "MicFix", e.message || "Could not re-acquire microphone");
+        }
+      }
+
+      // Play short soft chime to verify live speaker output
+      try {
+        if (audioCtx && audioCtx.state === "running") {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = 660;
+          gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.08, audioCtx.currentTime + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.22);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.24);
+        }
+      } catch {}
+
+      recordDiag("fix", "Audio/Mic", fixes.join("; ") || "Audio checked");
+      addMsg("system", "Audio & Mic Auto-Fix complete.");
+      updateBadges();
+      resetFsHudTimer();
+      await runFullDiagnostics(false);
+    }
+
+    async function autoFixConnections() {
+      const c = saveCfg();
+      const fixes = [];
+
+      if (!navigator.onLine) {
+        recordDiag("warn", "Network", "iPhone reports offline — check Wi-Fi / 4G / 5G.");
+      } else {
+        if (c.linkMode === "mqtt" && !cydLinked) {
+          try { connectMqtt(); fixes.push("Reconnecting CYD MQTT"); } catch {}
+        } else if (c.linkMode === "direct" && !cydLinked) {
+          try { connectDirectWs(); fixes.push("Reconnecting Direct CYD WS"); } catch {}
+        }
+        if (cgmConfigActive(c)) {
+          cgmSession = { source: "", accountId: "", sessionId: "" };
+          const ok = await refreshCgmReading(false);
+          fixes.push(ok ? "Refreshed Dexcom G7 session" : "Dexcom G7 retry failed (check credentials/Share)");
+        }
+        if (gpsEnabled && (!gpsState || typeof gpsState.lat !== "number")) {
+          requestGpsLocation(true);
+          fixes.push("Requested fresh GPS lock");
+        }
+      }
+
+      recordDiag("fix", "Connections", fixes.join("; ") || "Connections verified");
+      addMsg("system", "Connection Auto-Fix complete.");
+      resetFsHudTimer();
+      await runFullDiagnostics(false);
+    }
+
+    async function autoFixAllIssues() {
+      unlockIosAudioSync();
+      const s = document.getElementById("diagSummary");
+      if (s) s.textContent = "Running Auto-Fix across Audio, Mic, and Connections...";
+      await autoFixAudioAndMic();
+      await autoFixConnections();
+    }
+
+    // Global error listeners & automatic background self-healing
+    window.addEventListener("error", (ev) => {
+      if (ev && ev.message) recordDiag("err", "Runtime", ev.message);
+    });
+    window.addEventListener("unhandledrejection", (ev) => {
+      const msg = ev && ev.reason ? (ev.reason.message || String(ev.reason)) : "Unhandled promise error";
+      if (!/AbortError/i.test(msg)) recordDiag("err", "Async", msg);
+    });
+    window.addEventListener("online", () => {
+      recordDiag("fix", "Network", "Connection restored — refreshing links.");
+      updateDiagBadges(Math.max(0, diagIssueCount - 1));
+      autoFixConnections();
+    });
+    window.addEventListener("offline", () => {
+      recordDiag("warn", "Network", "Internet connection lost.");
+      updateDiagBadges(Math.max(1, diagIssueCount));
+    });
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === "function") {
+      navigator.mediaDevices.addEventListener("devicechange", async () => {
+        recordDiag("fix", "AudioRoute", "Audio device changed (Car/BT/USB) — re-syncing audio.");
+        await refreshPhoneAudioDevices();
+        await applySelectedSink();
+        if (started && !muted && !useSpeechRecMode) {
+          const alive = micStream && micStream.getAudioTracks().some(t => t.readyState === "live" && t.enabled);
+          if (!alive) await switchPhoneMicStream().catch(() => {});
+        }
+      });
+    }
+
+    // Silent self-healing watchdog (fixes iOS suspended AudioContext or dropped mic track)
+    setInterval(async () => {
+      updateDiagBadges(diagIssueCount);
+      if (!started || busy) return;
+      try {
+        if (audioCtx && (audioCtx.state === "suspended" || audioCtx.state === "interrupted")) {
+          await audioCtx.resume();
+          recordDiag("fix", "Watchdog", "Auto-resumed suspended AudioContext.");
+        }
+        if (!muted && !pttMode && !useSpeechRecMode) {
+          const alive = micStream && micStream.getAudioTracks().some(t => t.readyState === "live" && t.enabled);
+          if (!alive) {
+            recordDiag("fix", "Watchdog", "Mic track dropped — auto-reconnecting microphone.");
+            await switchPhoneMicStream();
+            await ensureListeningReady();
+          }
+        }
+      } catch {}
+    }, 8000);
+
+    updateDiagBadges(0);
   </script>
 </body>
 </html>
