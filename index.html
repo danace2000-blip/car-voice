@@ -359,15 +359,15 @@
       <div class="mic-meter-bar"><div id="fsMicMeterFill" class="mic-meter-fill"></div><div id="fsMicThreshTick" class="mic-thresh-tick"></div></div>
       <div class="row" style="align-items:center;">
         <select id="fsVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;padding:8px 10px;font-size:0.85rem;">
-          <option value="Ryan">Ryan — KITT Co-Pilot (Bold Male)</option>
-          <option value="Uncle_fu">Uncle Fu — Deep Veteran Baritone</option>
-          <option value="Aiden">Aiden — Warm Clear American Male</option>
-          <option value="Dylan">Dylan — Cool Modern Male</option>
-          <option value="Eric">Eric — Lively Character Male</option>
+          <option value="Ryan">Ryan — KITT Classic (Deep Gravelly)</option>
+          <option value="Ethan">Ethan — JARVIS (Dry British Poise)</option>
+          <option value="Marcus">Marcus — Midnight Baritone (Low)</option>
+          <option value="Dylan">Dylan — Sharp Analyst (Dry Wit)</option>
+          <option value="Eric">Eric — Turbo Hype (High Energy)</option>
+          <option value="Peter">Peter — Captain (Commanding)</option>
           <option value="Serena">Serena — Warm Smooth Female</option>
-          <option value="Vivian">Vivian — Bright Cyber Female</option>
-          <option value="Ono_anna">Ono Anna — Neon Spark (Playful)</option>
-          <option value="Sohee">Sohee — Expressive Storyteller</option>
+          <option value="Vivian">Vivian — Cyber Nova (Expressive)</option>
+          <option value="Cherry">Cherry — Neon Spark (Bright)</option>
         </select>
         <button type="button" class="fs-pill-btn" onclick="speakPhoneVoiceSample()">Test</button>
       </div>
@@ -394,19 +394,19 @@
   </div>
   <div class="row" style="align-items:center;">
     <select id="selVoiceQuick" onchange="onVoiceConfigChange(this, true)" style="flex:3;">
-      <option value="Ryan">Ryan — KITT Co-Pilot (Bold Male)</option>
-      <option value="Uncle_fu">Uncle Fu — Deep Veteran Baritone</option>
-      <option value="Aiden">Aiden — Warm Clear American Male</option>
-      <option value="Dylan">Dylan — Cool Modern Male</option>
-      <option value="Eric">Eric — Lively Character Male</option>
+      <option value="Ryan">Ryan — KITT Classic (Deep Gravelly)</option>
+      <option value="Ethan">Ethan — JARVIS (Dry British Poise)</option>
+      <option value="Marcus">Marcus — Midnight Baritone (Low)</option>
+      <option value="Dylan">Dylan — Sharp Analyst (Dry Wit)</option>
+      <option value="Eric">Eric — Turbo Hype (High Energy)</option>
+      <option value="Peter">Peter — Captain (Commanding)</option>
       <option value="Serena">Serena — Warm Smooth Female</option>
-      <option value="Vivian">Vivian — Bright Cyber Female</option>
-      <option value="Ono_anna">Ono Anna — Neon Spark (Playful)</option>
-      <option value="Sohee">Sohee — Expressive Storyteller</option>
+      <option value="Vivian">Vivian — Cyber Nova (Expressive)</option>
+      <option value="Cherry">Cherry — Neon Spark (Bright)</option>
     </select>
     <button type="button" onclick="speakPhoneVoiceSample()" style="flex:1;">Test Voice</button>
   </div>
-  <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Ryan — Qwen3 TTS</div>
+  <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Ryan — Studio Neural TTS</div>
 
   <div id="ytDock" class="yt-dock" onclick="resetFsHudTimer()" oninput="resetFsHudTimer()">
     <div class="yt-head">
@@ -598,8 +598,8 @@
       </div>
 
       <div>
-        <label>Qwen3 TTS DashScope Key (Optional — Free Qwen3 Built-in)</label>
-        <input id="inpQwenKey" type="password" placeholder="Optional sk-... for sub-second DashScope Qwen3-TTS-Flash" onchange="saveCfg()" />
+        <label>Qwen3-TTS DashScope Key (Optional — Gemini 2.5 Studio TTS Built-in)</label>
+        <input id="inpQwenKey" type="password" placeholder="Optional Alibaba DashScope sk-... for Qwen3-TTS-Flash" onchange="saveCfg()" />
       </div>
 
       <div>
@@ -695,7 +695,7 @@
         <div class="row">
           <button type="button" onclick="refreshCgmReading(true)">Refresh G7 Reading</button>
         </div>
-        <div id="cgmHint" style="font-size:0.74rem;color:var(--muted);">Connect Dexcom G7 Share (~5 min updates; requires Share ON with 1 follower in G7 app) or Nightscout so you can ask KITT your sugar level. Informational only—use your Dexcom G7 app for dosing.</div>
+        <div id="cgmHint" style="font-size:0.74rem;color:var(--muted);">Safari cannot pair directly to Dexcom G7 Bluetooth. Use either Dexcom Share (via Dexcom G7 app) OR xDrip4iOS in Primary mode uploading to Nightscout (no official G7 app needed). Informational only—never use for dosing.</div>
       </div>
 
       <div>
@@ -809,35 +809,31 @@
     const defaultDirectHost = cfg.directHost || (location.protocol === "http:" && location.hostname && !isLocalHost ? location.hostname : "192.168.4.1");
 
     const VOICE_PROFILES = {
-      "Ryan":     { label: "Ryan — KITT Co-Pilot (Qwen3)",       speaker: "Ryan",     style: "kitt",    lang: "en-us", pitch: 0.88, rate: 1.00, kw: ["alex", "aaron", "tom", "daniel", "male"], cue: "Cool, confident, sharp 1980s AI supercar co-pilot with dry wit" },
-      "Uncle_fu": { label: "Uncle Fu — Deep Baritone (Qwen3)",   speaker: "Uncle_fu", style: "jarvis",  lang: "en-gb", pitch: 0.84, rate: 0.96, kw: ["daniel", "arthur", "oliver", "jamie"], cue: "Low, seasoned, calm, authoritative veteran baritone" },
-      "Aiden":    { label: "Aiden — Warm American (Qwen3)",      speaker: "Aiden",    style: "friend",  lang: "en-us", pitch: 0.96, rate: 1.01, kw: ["aaron", "evan", "alex"], cue: "Warm, sunny, relaxed conversational American co-pilot" },
-      "Dylan":    { label: "Dylan — Cool Modern (Qwen3)",        speaker: "Dylan",    style: "modern",  lang: "en-us", pitch: 0.98, rate: 1.03, kw: ["alex", "evan", "tom"], cue: "Cool, relaxed, crisp modern voice" },
-      "Eric":     { label: "Eric — Lively Character (Qwen3)",    speaker: "Eric",     style: "hype",    lang: "en-us", pitch: 1.02, rate: 1.06, kw: ["nicky", "evan", "aaron"], cue: "Expressive, witty, lively character energy" },
-      "Serena":   { label: "Serena — Warm Velvet (Qwen3)",       speaker: "Serena",   style: "calm",    lang: "en-gb", pitch: 1.02, rate: 0.98, kw: ["serena", "kate", "martha", "samantha"], cue: "Warm, smooth, gentle composed voice" },
-      "Vivian":   { label: "Vivian — Bright Cyber (Qwen3)",      speaker: "Vivian",   style: "nova",    lang: "en-us", pitch: 1.06, rate: 1.03, kw: ["samantha", "karen", "zoe"], cue: "Bright, edgy, confident sci-fi co-pilot voice" },
-      "Ono_anna": { label: "Ono Anna — Neon Spark (Qwen3)",      speaker: "Ono_anna", style: "spark",   lang: "en-us", pitch: 1.12, rate: 1.06, kw: ["victoria", "zoe", "tessa"], cue: "Light, upbeat, playful expressive voice" },
-      "Sohee":    { label: "Sohee — Storyteller (Qwen3)",        speaker: "Sohee",    style: "story",   lang: "en-us", pitch: 1.00, rate: 1.00, kw: ["karen", "martha", "allison"], cue: "Rich, soulful, expressive storyteller voice" }
+      "Ryan":   { label: "Ryan — KITT Classic",      qwen: "Ryan",   gemini: "Algenib",    openai: "onyx",  style: "kitt",    lang: "en-us", pitch: 0.86, rate: 0.99, kw: ["alex", "aaron", "tom", "daniel"], cue: "Speak like a sleek, cool, confident 1980s AI supercar co-pilot with a deep gravelly baritone:" },
+      "Ethan":  { label: "Ethan — JARVIS",           qwen: "Ethan",  gemini: "Orus",       openai: "onyx",  style: "jarvis",  lang: "en-gb", pitch: 0.92, rate: 1.00, kw: ["daniel", "arthur", "oliver", "jamie"], cue: "Speak like a calm, sharp, dry British AI strategist with crisp diction and baritone poise:" },
+      "Marcus": { label: "Marcus — Midnight Low",    qwen: "Marcus", gemini: "Charon",     openai: "ash",   style: "noir",    lang: "en-us", pitch: 0.82, rate: 0.95, kw: ["fred", "tom", "daniel", "alex"], cue: "Speak in a low, moody, smooth late-night radio baritone:" },
+      "Dylan":  { label: "Dylan — Sharp Wit",        qwen: "Dylan",  gemini: "Rasalgethi", openai: "echo",  style: "wit",     lang: "en-gb", pitch: 0.98, rate: 1.03, kw: ["oliver", "jamie", "daniel"], cue: "Speak with crisp, deadpan, intelligent sarcastic wit:" },
+      "Eric":   { label: "Eric — Turbo Hype",        qwen: "Eric",   gemini: "Fenrir",     openai: "echo",  style: "hype",    lang: "en-us", pitch: 1.03, rate: 1.06, kw: ["nicky", "evan", "aaron"], cue: "Speak with punchy, energetic, high-charisma excitement:" },
+      "Peter":  { label: "Peter — Captain",          qwen: "Peter",  gemini: "Sadaltager", openai: "onyx",  style: "command", lang: "en-us", pitch: 0.90, rate: 0.98, kw: ["aaron", "nathan", "alex"], cue: "Speak with commanding, confident broadcast authority:" },
+      "Serena": { label: "Serena — Warm Smooth",     qwen: "Serena", gemini: "Gacrux",     openai: "fable", style: "calm",    lang: "en-gb", pitch: 1.00, rate: 0.98, kw: ["serena", "kate", "martha"], cue: "Speak in a warm, smooth, grounded, composed voice:" },
+      "Vivian": { label: "Vivian — Cyber Nova",      qwen: "Vivian", gemini: "Aoede",      openai: "coral", style: "nova",    lang: "en-us", pitch: 1.04, rate: 1.03, kw: ["samantha", "karen", "zoe"], cue: "Speak in an expressive, sharp, charismatic sci-fi co-pilot voice:" },
+      "Cherry": { label: "Cherry — Neon Spark",      qwen: "Cherry", gemini: "Zephyr",     openai: "coral", style: "spark",   lang: "en-us", pitch: 1.10, rate: 1.06, kw: ["victoria", "zoe", "tessa"], cue: "Speak in a bright, crisp, upbeat energetic voice:" }
     };
     const LEGACY_VOICE_MAP = {
+      "Uncle_fu": "Marcus",
+      "Aiden": "Peter",
+      "Ono_anna": "Cherry",
+      "Sohee": "Serena",
       "Algenib": "Ryan",
-      "Orus": "Uncle_fu",
-      "Enceladus": "Uncle_fu",
+      "Orus": "Ethan",
+      "Enceladus": "Marcus",
       "Rasalgethi": "Dylan",
-      "Sadaltager": "Aiden",
+      "Sadaltager": "Peter",
       "Fenrir": "Eric",
-      "Charon": "Uncle_fu",
+      "Charon": "Marcus",
       "Gacrux": "Serena",
       "Aoede": "Vivian",
-      "Zephyr": "Ono_anna",
-      "en-GB-ThomasNeural": "Uncle_fu",
-      "en-GB-RyanNeural": "Dylan",
-      "en-GB-LibbyNeural": "Serena",
-      "en-GB-SoniaNeural": "Vivian",
-      "en-US-AndrewNeural": "Aiden",
-      "en-US-BrianNeural": "Eric",
-      "en-US-AvaNeural": "Serena",
-      "en-US-EmmaNeural": "Ono_anna"
+      "Zephyr": "Cherry"
     };
     function normalizeVoiceId(raw) {
       const s = String(raw || "").trim();
@@ -4065,21 +4061,45 @@
     }
 
     // ========================================================
-    // Simplified Qwen3 TTS Engine (9 Voice Choices + Offline Safety Net)
+    // Rebuilt Studio Voice Engine (Qwen3-TTS Flash -> Gemini 2.5 Studio TTS -> OpenAI TTS)
     // ========================================================
-    const DASHSCOPE_VOICE_FALLBACK = {
-      "Ryan": "Ryan", "Aiden": "Aiden", "Dylan": "Dylan", "Eric": "Eric",
-      "Serena": "Serena", "Vivian": "Vivian", "Uncle_fu": "Ethan",
-      "Ono_anna": "Cherry", "Sohee": "Cherry"
-    };
+    function wrapPcm16AsWav(pcmBytes, sampleRate, channels) {
+      const buf = new ArrayBuffer(44 + pcmBytes.length);
+      const v = new DataView(buf);
+      const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      writeStr(0, "RIFF");
+      v.setUint32(4, 36 + pcmBytes.length, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true);
+      v.setUint16(22, channels, true);
+      v.setUint32(24, sampleRate, true);
+      v.setUint32(28, sampleRate * channels * 2, true);
+      v.setUint16(32, channels * 2, true);
+      v.setUint16(34, 16, true);
+      writeStr(36, "data");
+      v.setUint32(40, pcmBytes.length, true);
+      new Uint8Array(buf, 44).set(pcmBytes);
+      const totalSamples = Math.floor(pcmBytes.length / 2);
+      const fadeSamples = Math.min(Math.floor(sampleRate * 0.01), Math.floor(totalSamples / 6));
+      for (let i = 0; i < fadeSamples; i++) {
+        const gain = i / fadeSamples;
+        const sHead = v.getInt16(44 + i * 2, true);
+        v.setInt16(44 + i * 2, Math.round(sHead * gain), true);
+        const tailIdx = totalSamples - 1 - i;
+        const sTail = v.getInt16(44 + tailIdx * 2, true);
+        v.setInt16(44 + tailIdx * 2, Math.round(sTail * gain), true);
+      }
+      return buf;
+    }
 
     function getWavInfo(arrBuf) {
       try {
         const bytes = new Uint8Array(arrBuf);
         if (bytes.length > 44 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
           const dv = new DataView(arrBuf);
-          const sr = dv.getUint32(24, true) || 24000;
-          return { pcm: bytes.subarray(44), sampleRate: sr };
+          return { pcm: bytes.subarray(44), sampleRate: dv.getUint32(24, true) || 24000 };
         }
       } catch {}
       return { pcm: null, sampleRate: 24000 };
@@ -4087,13 +4107,13 @@
 
     async function speakWithQwen3DashScope(text, prof, c, myGen = speakGen) {
       if (!c.qwenKey || myGen !== speakGen) return false;
-      const dsVoice = DASHSCOPE_VOICE_FALLBACK[prof.speaker] || "Cherry";
+      const dsVoice = prof.qwen || "Ryan";
       for (const host of ["dashscope-intl.aliyuncs.com", "dashscope.aliyuncs.com"]) {
         if (myGen !== speakGen) return true;
         const ttsAbort = new AbortController();
         const onParentAbort = () => ttsAbort.abort();
         if (abortCtrl) abortCtrl.signal.addEventListener("abort", onParentAbort, { once: true });
-        const timer = setTimeout(() => ttsAbort.abort(), 9000);
+        const timer = setTimeout(() => ttsAbort.abort(), 10000);
         try {
           const res = await fetch(`https://${host}/api/v1/services/aigc/multimodal-generation/generation`, {
             method: "POST",
@@ -4108,7 +4128,10 @@
               parameters: { language_type: "English" }
             })
           });
-          if (!res.ok) continue;
+          if (!res.ok) {
+            recordDiag("warn", "Qwen3-TTS", `${host} HTTP ${res.status}`);
+            continue;
+          }
           const d = await res.json();
           const audioUrl = d.output?.audio?.url;
           if (!audioUrl) continue;
@@ -4118,11 +4141,12 @@
           clearTimeout(timer);
           if (myGen !== speakGen) return true;
           const info = getWavInfo(arrBuf);
-          setVoiceEngineHint(`${prof.speaker} • Qwen3-TTS Flash`);
+          setVoiceEngineHint(`${prof.label} • Qwen3-TTS Flash`);
           await playTtsAudioBlob(arrBuf, "audio/wav", info.pcm, myGen, info.sampleRate);
           return true;
-        } catch {
+        } catch (e) {
           clearTimeout(timer);
+          if (e.name !== "AbortError") recordDiag("warn", "Qwen3-TTS", e.message || "DashScope failed");
         } finally {
           clearTimeout(timer);
           if (abortCtrl) abortCtrl.signal.removeEventListener("abort", onParentAbort);
@@ -4131,61 +4155,110 @@
       return false;
     }
 
-    async function speakWithQwen3Space(text, prof, c, myGen = speakGen) {
-      if (myGen !== speakGen) return true;
-      const ttsAbort = new AbortController();
-      const onParentAbort = () => ttsAbort.abort();
-      if (abortCtrl) abortCtrl.signal.addEventListener("abort", onParentAbort, { once: true });
-      const timer = setTimeout(() => ttsAbort.abort(), 18000);
+    async function speakWithGeminiStudioTts(text, prof, c, myGen = speakGen) {
+      if (!c.geminiKey || myGen !== speakGen) return false;
+      const cue = (c.voiceCue || prof.cue || "Speak clearly with natural studio presence:").trim();
+      const safeText = String(text || "").replace(/"/g, "");
+      for (const model of ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"]) {
+        if (myGen !== speakGen) return true;
+        const ttsAbort = new AbortController();
+        const onParentAbort = () => ttsAbort.abort();
+        if (abortCtrl) abortCtrl.signal.addEventListener("abort", onParentAbort, { once: true });
+        const timer = setTimeout(() => ttsAbort.abort(), 12000);
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(c.geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: ttsAbort.signal,
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: `${cue} "${safeText}"` }] }],
+                generationConfig: {
+                  responseModalities: ["AUDIO"],
+                  speechConfig: {
+                    voiceConfig: { prebuiltVoiceConfig: { voiceName: prof.gemini || "Algenib" } }
+                  }
+                }
+              })
+            }
+          );
+          if (!res.ok) {
+            clearTimeout(timer);
+            recordDiag("warn", "StudioTTS", `${model} HTTP ${res.status}`);
+            continue;
+          }
+          const data = await res.json();
+          clearTimeout(timer);
+          if (myGen !== speakGen) return true;
+          const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+          if (!inline || !inline.data) continue;
+
+          const rawBytes = Uint8Array.from(atob(inline.data), ch => ch.charCodeAt(0));
+          const isWav = (inline.mimeType || "").toLowerCase().includes("wav")
+            || (rawBytes.length >= 4 && rawBytes[0] === 0x52 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x46);
+          const srMatch = String(inline.mimeType || "").match(/rate=(\d+)/i);
+          const sampleRate = srMatch ? parseInt(srMatch[1], 10) : 24000;
+          const wavBuf = isWav ? rawBytes.buffer : wrapPcm16AsWav(rawBytes, sampleRate, 1);
+          const pcmBytes = isWav ? (rawBytes.length > 44 ? rawBytes.subarray(44) : rawBytes) : rawBytes;
+          setVoiceEngineHint(`${prof.label} • Gemini 2.5 Studio (${prof.gemini})`);
+          await playTtsAudioBlob(wavBuf, "audio/wav", pcmBytes, myGen, sampleRate);
+          return true;
+        } catch (e) {
+          clearTimeout(timer);
+          if (e.name !== "AbortError") recordDiag("warn", "StudioTTS", e.message || "Gemini TTS error");
+        } finally {
+          clearTimeout(timer);
+          if (abortCtrl) abortCtrl.signal.removeEventListener("abort", onParentAbort);
+        }
+      }
+      return false;
+    }
+
+    async function speakWithOpenAiAutoTts(text, prof, c, myGen = speakGen) {
+      if (!c.openaiKey || myGen !== speakGen) return false;
       try {
-        const instr = (c.voiceCue || prof.cue || "").trim();
-        const postRes = await fetch("https://qwen-qwen3-tts.hf.space/gradio_api/call/generate_custom_voice", {
+        const ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: ttsAbort.signal,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${c.openaiKey}` },
+          signal: abortCtrl ? abortCtrl.signal : undefined,
           body: JSON.stringify({
-            data: [text, "English", prof.speaker, instr, "0.6B"]
+            model: "gpt-4o-mini-tts",
+            voice: prof.openai || "onyx",
+            input: text,
+            instructions: c.voiceCue || prof.cue || "",
+            response_format: "mp3"
           })
         });
-        if (!postRes.ok) return false;
-        const ev = await postRes.json();
-        if (!ev || !ev.event_id || myGen !== speakGen) return myGen !== speakGen;
-
-        const sseRes = await fetch(`https://qwen-qwen3-tts.hf.space/gradio_api/call/generate_custom_voice/${encodeURIComponent(ev.event_id)}`, {
-          signal: ttsAbort.signal
-        });
-        if (!sseRes.ok) return false;
-        const sseText = await sseRes.text();
-        const match = sseText.match(/event:\s*complete[\r\n]+data:\s*(.+)/);
-        if (!match) return false;
-        const payload = JSON.parse(match[1]);
-        const fileObj = Array.isArray(payload) ? payload[0] : null;
-        const audioUrl = (fileObj && fileObj.url) || (fileObj && fileObj.path ? `https://qwen-qwen3-tts.hf.space/gradio_api/file=${fileObj.path}` : "");
-        if (!audioUrl || myGen !== speakGen) return myGen !== speakGen;
-
-        const wavRes = await fetch(audioUrl, { signal: ttsAbort.signal });
-        if (!wavRes.ok) return false;
-        const arrBuf = await wavRes.arrayBuffer();
-        clearTimeout(timer);
+        if (!ttsRes.ok) {
+          recordDiag("warn", "OpenAI-TTS", `HTTP ${ttsRes.status}`);
+          return false;
+        }
+        const arrBuf = await ttsRes.arrayBuffer();
         if (myGen !== speakGen) return true;
-        const info = getWavInfo(arrBuf);
-        setVoiceEngineHint(prof.label);
-        await playTtsAudioBlob(arrBuf, "audio/wav", info.pcm, myGen, info.sampleRate);
+        setVoiceEngineHint(`${prof.label} • OpenAI TTS (${prof.openai})`);
+        await playTtsAudioBlob(arrBuf, "audio/mpeg", null, myGen);
         return true;
       } catch {
         return false;
-      } finally {
-        clearTimeout(timer);
-        if (abortCtrl) abortCtrl.signal.removeEventListener("abort", onParentAbort);
       }
     }
 
     async function speakConfiguredReply(text, c, myGen = speakGen) {
       const prof = getVoiceProfile(c.qwenVoice);
+      setVoiceEngineHint(`${prof.label} • Generating voice...`);
       let ok = false;
       if (c.qwenKey) ok = await speakWithQwen3DashScope(text, prof, c, myGen);
-      if (!ok && myGen === speakGen) ok = await speakWithQwen3Space(text, prof, c, myGen);
-      if (!ok && myGen === speakGen) await speakWithBrowserFallback(text, c.qwenVoice, myGen);
+      if (!ok && c.geminiKey && myGen === speakGen) ok = await speakWithGeminiStudioTts(text, prof, c, myGen);
+      if (!ok && c.openaiKey && myGen === speakGen) ok = await speakWithOpenAiAutoTts(text, prof, c, myGen);
+      if (!ok && myGen === speakGen) {
+        const reason = (!c.qwenKey && !c.geminiKey && !c.openaiKey)
+          ? "No API key in Setup — using offline device voice"
+          : "Cloud TTS unavailable — using offline backup (check Diagnostics)";
+        setVoiceEngineHint(reason);
+        recordDiag("warn", "Voice", reason);
+        await speakWithBrowserFallback(text, c.qwenVoice, myGen);
+      }
     }
 
     async function runOpenAiPipeline(input, c) {
@@ -4454,11 +4527,24 @@
       } catch {}
     })();
 
+    document.addEventListener("pointerdown", () => {
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }, { passive: true });
+
     async function playTtsAudioBlob(arrayBuf, mimeType, rawPcmBytes, myGen = speakGen, pcmSampleRate = 24000) {
       if (myGen !== speakGen) return;
       const el = document.getElementById("ttsAudioEl");
       const sinkId = document.getElementById("selPhoneAudioOut").value || savedAudioOutId || "";
-      if (el && (!sinkId || typeof el.setSinkId === "function")) {
+      // Prefer Web Audio API (AudioContext) first on iOS Safari — immune to async <audio>.play() autoplay blocks
+      if (!sinkId || !el || typeof el.setSinkId !== "function") {
+        try {
+          await playAudioBuffer(arrayBuf, myGen);
+          return;
+        } catch (e) {
+          recordDiag("warn", "AudioCtx", e.message || "Falling back to HTMLAudioElement");
+        }
+      }
+      if (el) {
         try {
           if (sinkId && typeof el.setSinkId === "function") await el.setSinkId(sinkId);
           if (activeAudioUrl) { try { URL.revokeObjectURL(activeAudioUrl); } catch {} activeAudioUrl = null; }
@@ -4848,22 +4934,15 @@
         }
       }
 
-      // 5. Qwen3 TTS Voice Server
-      if (navigator.onLine) {
-        try {
-          const ctrl = new AbortController();
-          const tmr = setTimeout(() => ctrl.abort(), 6000);
-          const r = await fetch("https://qwen-qwen3-tts.hf.space/gradio_api/info", { signal: ctrl.signal });
-          clearTimeout(tmr);
-          rows.push({
-            name: "Qwen3 TTS Server",
-            status: r.ok ? "ok" : "warn",
-            detail: r.ok ? `Online (Voice: ${c.qwenVoice || "Ryan"}).` : `Qwen3 Space returned HTTP ${r.status} (device fallback ready).`
-          });
-        } catch {
-          rows.push({ name: "Qwen3 TTS Server", status: "warn", detail: "Qwen3 Space slow/unreachable — offline fallback ready." });
-        }
-      }
+      // 5. Studio Voice TTS Engine
+      const activeVoiceMode = c.qwenKey
+        ? "Qwen3-TTS Flash (DashScope key)"
+        : (c.geminiKey ? "Gemini 2.5 Studio TTS (built-in)" : (c.openaiKey ? "OpenAI Studio TTS" : "Offline device only"));
+      rows.push({
+        name: "Voice TTS Engine",
+        status: (c.qwenKey || c.geminiKey || c.openaiKey) ? "ok" : "warn",
+        detail: `${activeVoiceMode} • Selected: ${c.qwenVoice || "Ryan"}`
+      });
 
       // 6. Optional Dexcom G7 CGM
       if (c.cgmSource && c.cgmSource !== "off") {
