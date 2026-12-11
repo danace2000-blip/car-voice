@@ -1118,9 +1118,10 @@
       if (cap && (role === "assistant" || role === "user")) {
         cap.textContent = (role === "user" ? "You: " : "") + text;
       }
-      if (role === "assistant" && cydLinked && text) {
+      if (role === "assistant" && cydLinked && text && activeGame && activeGame.active) {
         const cleanCyd = String(text).replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 260);
-        const title = ((document.getElementById("inpCharName")?.value || "KITT").trim() + " ANSWER").slice(0, 20);
+        const gLabel = (activeGame.label || "GAME").toUpperCase();
+        const title = `${gLabel} (${activeGame.score}/${activeGame.round})`.slice(0, 20);
         if (cleanCyd) sendCydCmd(`ANS:${title}|${cleanCyd}`);
       }
     }
@@ -2084,6 +2085,7 @@
         sendCydCmd("HOST:PHONE");
         updateHostBadge(true);
         await pushPhoneBtListToCyd();
+        syncLiveStateToCyd();
         return;
       }
       if (s.startsWith("EVT:HOST_MODE:")) {
@@ -2290,6 +2292,7 @@
         directWs.send("HOST:PHONE");
         directWs.send("LINK:IPHONE");
         pushPhoneBtListToCyd();
+        syncLiveStateToCyd();
       };
 
       directWs.onmessage = (ev) => {
@@ -2333,6 +2336,7 @@
         mqttClient.publish(`cydvoice/${code}/cmd`, "HOST:PHONE");
         mqttClient.publish(`cydvoice/${code}/cmd`, "LINK:IPHONE");
         pushPhoneBtListToCyd();
+        syncLiveStateToCyd();
       });
 
       mqttClient.on("message", (_topic, msg) => {
@@ -3254,12 +3258,28 @@
     function syncYtNowToCyd(force = false) {
       if (!cydLinked) return;
       const playFlag = ytState.playing ? 1 : 0;
+      const vid = (ytState.track && ytState.track.videoId)
+        ? String(ytState.track.videoId).replace(/[|\r\n]+/g, "").trim().slice(0, 16)
+        : "";
       const t = (ytState.track ? ytState.track.title : "No Track Playing").replace(/[|\r\n]+/g, " ").trim().slice(0, 56);
       const a = (ytState.track ? ytState.track.author : "YouTube").replace(/[|\r\n]+/g, " ").trim().slice(0, 34);
-      const payload = `YT_NOW:${playFlag}|${t}|${a}`;
+      const payload = `YT_NOW:${playFlag}|${vid}|${t}|${a}`;
       if (!force && payload === lastCydYtNowKey) return;
       lastCydYtNowKey = payload;
       sendCydCmd(payload);
+    }
+
+    function syncLiveStateToCyd() {
+      if (!cydLinked) return;
+      if (ytState.queue && ytState.queue.length > 0) {
+        syncYtListToCyd();
+      }
+      if (ytState.active && ytState.track) {
+        syncYtNowToCyd(true);
+      }
+      if (activeGame && activeGame.active) {
+        renderGameUi();
+      }
     }
 
     function syncYtListToCyd() {
