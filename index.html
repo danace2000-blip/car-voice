@@ -76,6 +76,41 @@
       cursor: pointer;
     }
     .fs-hud-top, .fs-hud-bottom { display: none; }
+    .vis-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: #0d0f17;
+      border: 1px solid #222638;
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .color-dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.22);
+      padding: 0;
+      min-width: 26px;
+      flex: 0 0 auto;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.15s ease;
+    }
+    .color-dot.active {
+      border-color: #fff;
+      transform: scale(1.16);
+      box-shadow: 0 0 10px rgba(255,255,255,0.65);
+    }
+    .color-dot.rainbow {
+      background: conic-gradient(#ff2a2a, #ffaa00, #00e676, #00d4ff, #2979ff, #b33cff, #ff2a85, #ff2a2a);
+    }
     body.fs-kitt { overflow: hidden; padding: 0; background: #000; }
     body.fs-kitt > :not(#kittCard):not(#ytDock) { display: none !important; }
     body.fs-kitt #ytDock:not(.yt-hud-show),
@@ -450,6 +485,27 @@
         <button type="button" id="fsBtnMusicStop" class="fs-pill-btn" onclick="ytStop()" style="display:none;">Stop YT</button>
         <button type="button" id="fsBtnGame" class="fs-pill-btn" onclick="onFsGameBtn()">Play Trivia</button>
       </div>
+      <div class="row" style="gap:6px;align-items:center;">
+        <select id="fsVisStyle" onchange="setVisStyle(this.value)" style="flex:1.2;padding:7px 8px;font-size:0.8rem;">
+          <option value="kitt">Display: KITT Bars</option>
+          <option value="jarvis">Display: JARVIS Arc HUD</option>
+          <option value="orb">Display: Neural Pulse Orb</option>
+          <option value="wave">Display: Ribbon Wave</option>
+          <option value="eq">Display: Spectrum EQ</option>
+          <option value="hal">Display: HAL-9000 Eye</option>
+        </select>
+        <select id="fsVisColor" onchange="setKittTheme(parseInt(this.value,10))" style="flex:1;padding:7px 8px;font-size:0.8rem;">
+          <option value="0">Color: Crimson Red</option>
+          <option value="1">Color: JARVIS Cyan</option>
+          <option value="2">Color: Amber Gold</option>
+          <option value="3">Color: Emerald Green</option>
+          <option value="4">Color: Electric Blue</option>
+          <option value="5">Color: Cyber Purple</option>
+          <option value="6">Color: Hot Magenta</option>
+          <option value="7">Color: Pure White</option>
+          <option value="8">Color: Rainbow</option>
+        </select>
+      </div>
       <button id="fsMainBtn" type="button" class="big-btn" onclick="onMainPress()">START VOICE ASSISTANT</button>
     </div>
   </div>
@@ -496,6 +552,31 @@
       <button type="button" onclick="speakPhoneVoiceSample()" style="flex:1;">Test Voice</button>
     </div>
     <div id="voiceEngineHint" style="font-size:0.74rem;color:var(--muted);text-align:center;">Voice: Alan — Free Natural Neural TTS (No API Key)</div>
+
+    <div class="vis-controls">
+      <div class="row" style="align-items:center;gap:8px;">
+        <select id="selVisStyle" onchange="setVisStyle(this.value)" style="flex:2;padding:7px 9px;font-size:0.84rem;">
+          <option value="kitt">Display: KITT Voice Modulator</option>
+          <option value="jarvis">Display: JARVIS Arc HUD</option>
+          <option value="orb">Display: Neural Pulse Orb</option>
+          <option value="wave">Display: Ribbon Oscilloscope</option>
+          <option value="eq">Display: 24-Band Spectrum EQ</option>
+          <option value="hal">Display: HAL-9000 Optical Eye</option>
+        </select>
+        <span id="visColorLabel" class="badge" style="flex:0 0 auto;">Crimson Red</span>
+      </div>
+      <div id="visColorSwatches" class="swatch-row" role="group" aria-label="Display Color">
+        <button type="button" class="color-dot" data-theme="0" title="Crimson Red" style="background:#e80c0c;" onclick="setKittTheme(0)"></button>
+        <button type="button" class="color-dot" data-theme="1" title="JARVIS Cyan" style="background:#00d4ff;" onclick="setKittTheme(1)"></button>
+        <button type="button" class="color-dot" data-theme="2" title="Amber Gold" style="background:#ff9900;" onclick="setKittTheme(2)"></button>
+        <button type="button" class="color-dot" data-theme="3" title="Emerald Green" style="background:#00e676;" onclick="setKittTheme(3)"></button>
+        <button type="button" class="color-dot" data-theme="4" title="Electric Blue" style="background:#2979ff;" onclick="setKittTheme(4)"></button>
+        <button type="button" class="color-dot" data-theme="5" title="Cyber Purple" style="background:#b33cff;" onclick="setKittTheme(5)"></button>
+        <button type="button" class="color-dot" data-theme="6" title="Hot Magenta" style="background:#ff2a85;" onclick="setKittTheme(6)"></button>
+        <button type="button" class="color-dot" data-theme="7" title="Pure White" style="background:#e8f0ff;" onclick="setKittTheme(7)"></button>
+        <button type="button" class="color-dot rainbow" data-theme="8" title="Rainbow Spectrum" onclick="setKittTheme(8)"></button>
+      </div>
+    </div>
 
     <div id="chatLog" class="chat-log"></div>
 
@@ -848,7 +929,9 @@
     let kittState = "I";
     let lvls = [0, 0, 0];
     let kittPeaks = [0, 0, 0];
+    let eqPeaks = new Array(24).fill(0);
     let kittTheme = 0;
+    let visStyle = "kitt";
     let isFullscreenKitt = false;
     let started = false;
     let muted = false;
@@ -1065,7 +1148,8 @@
         lastGps: gpsState,
         memoryEnabled: memoryEnabled,
         speakerRecEnabled: speakerRecEnabled,
-        theme: 0
+        theme: kittTheme,
+        visStyle: visStyle
       };
       localStorage.setItem("car_voice_cfg", JSON.stringify(next));
       return next;
@@ -1800,18 +1884,69 @@
     }
 
     const KITT_THEMES = [
-      { unlit: "#180303", lit: "#e80c0c", core: "#ff8c64", glow: "rgba(255,36,20,0.65)", title: "#ff3a2d", cls: "" }
+      { name: "Crimson Red",      unlit: "#180303", lit: "#e80c0c", core: "#ff8c64", glow: "rgba(255,36,20,0.68)",  border: "#3a0d0d", title: "#ff3a2d" },
+      { name: "JARVIS Cyan",      unlit: "#03161c", lit: "#00d4ff", core: "#b5f7ff", glow: "rgba(0,212,255,0.68)",  border: "#0b3a47", title: "#2ce4ff" },
+      { name: "Amber Gold",       unlit: "#1a1002", lit: "#ff9900", core: "#ffe596", glow: "rgba(255,153,0,0.68)",  border: "#422a08", title: "#ffb32c" },
+      { name: "Emerald Green",    unlit: "#031a0d", lit: "#00e676", core: "#b4ffdb", glow: "rgba(0,230,118,0.68)",  border: "#0a4224", title: "#26f28d" },
+      { name: "Electric Blue",    unlit: "#050f24", lit: "#2979ff", core: "#a8caff", glow: "rgba(41,121,255,0.68)", border: "#122c5c", title: "#5c9bff" },
+      { name: "Cyber Purple",     unlit: "#140621", lit: "#b33cff", core: "#edc2ff", glow: "rgba(179,60,255,0.68)", border: "#391357", title: "#cc6eff" },
+      { name: "Hot Magenta",      unlit: "#1f0411", lit: "#ff2a85", core: "#ffa8cf", glow: "rgba(255,42,133,0.68)", border: "#4f0f2c", title: "#ff5ca3" },
+      { name: "Pure White",       unlit: "#12151c", lit: "#dce8ff", core: "#ffffff", glow: "rgba(220,235,255,0.65)",border: "#343b4a", title: "#eef4ff" },
+      { name: "Rainbow Spectrum", unlit: "#11131a", lit: "#ff3a2d", core: "#ffffff", glow: "rgba(255,120,220,0.65)",border: "#3a2548", title: "#ff7ce5", rainbow: true }
     ];
+    const VALID_VIS_STYLES = ["kitt", "jarvis", "orb", "wave", "eq", "hal"];
 
-    function setKittTheme(_idx, syncCyd = true) {
-      kittTheme = 0;
-      const th = KITT_THEMES[0];
+    function getActivePalette(now) {
+      const th = KITT_THEMES[kittTheme] || KITT_THEMES[0];
+      if (!th.rainbow) return th;
+      const h = (now * 0.045) % 360;
+      return {
+        name: th.name,
+        unlit: `hsl(${h.toFixed(0)}, 42%, 8%)`,
+        lit: `hsl(${h.toFixed(0)}, 95%, 54%)`,
+        core: `hsl(${((h + 24) % 360).toFixed(0)}, 100%, 82%)`,
+        glow: `hsla(${h.toFixed(0)}, 100%, 58%, 0.72)`,
+        border: th.border,
+        title: `hsl(${h.toFixed(0)}, 95%, 68%)`,
+        rainbow: true,
+        hue: h
+      };
+    }
+
+    function setVisStyle(style, doSave = true) {
+      visStyle = VALID_VIS_STYLES.includes(style) ? style : "kitt";
+      const s1 = document.getElementById("selVisStyle");
+      const s2 = document.getElementById("fsVisStyle");
+      if (s1 && s1.value !== visStyle) s1.value = visStyle;
+      if (s2 && s2.value !== visStyle) s2.value = visStyle;
+      if (doSave) saveCfg();
+    }
+
+    function setKittTheme(idx, syncCyd = true, doSave = true) {
+      const n = Number.isFinite(idx) ? Math.max(0, Math.min(KITT_THEMES.length - 1, Math.floor(idx))) : 0;
+      kittTheme = n;
+      const th = KITT_THEMES[kittTheme];
       const card = document.getElementById("kittCard");
-      if (card) card.className = "kitt-card";
+      if (card) {
+        card.className = "kitt-card";
+        card.style.borderColor = th.border;
+        card.style.boxShadow = `0 0 24px ${th.glow.replace(/0\.\d+\)$/, "0.22)")}`;
+      }
       const hdr = document.getElementById("hdrTitle");
       if (hdr) hdr.style.color = th.title;
-      saveCfg();
-      if (syncCyd && cydLinked) sendCydCmd("THEME:0");
+      const lbl = document.getElementById("visColorLabel");
+      if (lbl) {
+        lbl.textContent = th.name;
+        lbl.style.borderColor = th.border;
+        lbl.style.color = th.title;
+      }
+      const fsSel = document.getElementById("fsVisColor");
+      if (fsSel && String(fsSel.value) !== String(kittTheme)) fsSel.value = String(kittTheme);
+      document.querySelectorAll("#visColorSwatches .color-dot").forEach(btn => {
+        btn.classList.toggle("active", parseInt(btn.dataset.theme, 10) === kittTheme);
+      });
+      if (doSave) saveCfg();
+      if (syncCyd && cydLinked) sendCydCmd("THEME:" + kittTheme);
     }
 
     let fsHudTimer = null;
@@ -1896,7 +2031,8 @@
       setFsHudOpen(!document.body.classList.contains("fs-hud-open"));
     }
 
-    setKittTheme(kittTheme, false);
+    setVisStyle(cfg.visStyle || "kitt", false);
+    setKittTheme(Number.isFinite(cfg.theme) ? cfg.theme : 0, false, false);
 
     function updateBadges() {
       const names = { I: "IDLE", L: "LISTENING", T: "THINKING", S: "SPEAKING", M: "MUTED" };
@@ -1935,26 +2071,8 @@
       }
     }
 
-    function drawKitt() {
-      const W = canvas.width, H = canvas.height;
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, W, H);
+    function drawVisKitt(W, H, d, pal) {
       const colX = [16, 212, 448], colW = [176, 216, 176];
-      const pal = KITT_THEMES[0];
-
-      const now = performance.now();
-      let d = [...lvls];
-      if (kittState === "I") {
-        const b = 24 + 24 * (0.5 + 0.5 * Math.sin(now * 0.0032));
-        d = [b * 0.58, b, b * 0.58];
-      } else if (kittState === "T") {
-        const p = (now * 0.0038) % 2;
-        const pos = p <= 1 ? p * 2 : (2 - p) * 2;
-        d = [0, 1, 2].map(c => 38 + 205 * Math.pow(Math.max(0, 1 - Math.abs(pos - c) * 0.95), 1.5));
-      } else if (kittState === "M") {
-        d = [0, 18, 0];
-      }
-
       for (let c = 0; c < 3; c++) {
         const rad = d[c] > 8 ? Math.min(10, 1 + Math.floor((d[c] - 8) * 9.4 / 247)) : 0;
         kittPeaks[c] = rad >= kittPeaks[c] ? rad : Math.max(rad, kittPeaks[c] - 0.14);
@@ -1981,6 +2099,339 @@
           }
         }
       }
+    }
+
+    function drawVisJarvis(W, H, d, pal, now) {
+      const cx = W / 2, cy = H / 2;
+      const energy = Math.min(1, (d[0] * 0.25 + d[1] * 0.5 + d[2] * 0.25) / 225);
+      const t = now * 0.001;
+      const speed = kittState === "T" ? 2.6 : (0.55 + energy * 1.4);
+
+      // Soft ambient halo
+      const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 215);
+      grad.addColorStop(0, pal.glow);
+      grad.addColorStop(0.5, pal.unlit);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Outer segmented ring
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.35 * speed);
+      ctx.strokeStyle = pal.lit;
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 6; i++) {
+        const a0 = i * (Math.PI / 3) + 0.08;
+        ctx.beginPath();
+        ctx.arc(0, 0, 188, a0, a0 + 0.78);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Counter-rotating dashed telemetry ring
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-t * 0.65 * speed);
+      ctx.strokeStyle = pal.core;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 152, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Audio-reactive radial spectrum spokes
+      const spokes = 48;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 10;
+      for (let i = 0; i < spokes; i++) {
+        const ang = (i / spokes) * Math.PI * 2 + t * 0.2;
+        const band = i % 3 === 0 ? d[0] : (i % 3 === 1 ? d[1] : d[2]);
+        const wave = 0.55 + 0.45 * Math.sin(t * 6.5 + i * 0.55);
+        const len = 10 + (band / 255) * 44 * wave;
+        const rIn = 96;
+        const rOut = rIn + len;
+        ctx.strokeStyle = len > 32 ? pal.core : pal.lit;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * rIn, Math.sin(ang) * rIn);
+        ctx.lineTo(Math.cos(ang) * rOut, Math.sin(ang) * rOut);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Inner Arc Reactor core
+      const coreR = 54 + energy * 24;
+      ctx.save();
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 26;
+      const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, coreR);
+      cg.addColorStop(0, "#ffffff");
+      cg.addColorStop(0.32, pal.core);
+      cg.addColorStop(0.75, pal.lit);
+      cg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner crisp geometric ring
+      ctx.strokeStyle = pal.core;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 78 + energy * 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawVisOrb(W, H, d, pal, now) {
+      const cx = W / 2, cy = H / 2;
+      const energy = Math.min(1, (d[0] * 0.25 + d[1] * 0.5 + d[2] * 0.25) / 225);
+      const t = now * 0.001;
+
+      // Concentric sound ripples
+      for (let r = 0; r < 4; r++) {
+        const phase = ((t * (0.45 + energy * 0.65) + r * 0.25) % 1);
+        const rad = 60 + phase * 165;
+        const alpha = (1 - phase) * (0.28 + energy * 0.55);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = r % 2 === 0 ? pal.lit : pal.core;
+        ctx.lineWidth = 2.5 + (1 - phase) * 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Fluid morphing plasma blob
+      ctx.save();
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 28;
+      const baseR = 76 + energy * 42;
+      ctx.beginPath();
+      const pts = 72;
+      for (let i = 0; i <= pts; i++) {
+        const a = (i / pts) * Math.PI * 2;
+        const n1 = Math.sin(a * 3 + t * 3.1) * (6 + energy * 20);
+        const n2 = Math.cos(a * 5 - t * 2.4) * (4 + energy * 14);
+        const rr = baseR + n1 + n2;
+        const x = cx + Math.cos(a) * rr;
+        const y = cy + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      const og = ctx.createRadialGradient(cx, cy, 8, cx, cy, baseR + 28);
+      og.addColorStop(0, "#ffffff");
+      og.addColorStop(0.28, pal.core);
+      og.addColorStop(0.72, pal.lit);
+      og.addColorStop(1, pal.unlit);
+      ctx.fillStyle = og;
+      ctx.fill();
+      ctx.restore();
+
+      // Orbiting energy nodes
+      ctx.save();
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 12;
+      for (let i = 0; i < 6; i++) {
+        const a = t * (0.9 + i * 0.15) + i * 1.05;
+        const rx = 138 + Math.sin(t * 2 + i) * 18;
+        const ry = 82 + Math.cos(t * 1.7 + i) * 16;
+        const x = cx + Math.cos(a) * rx;
+        const y = cy + Math.sin(a) * ry;
+        ctx.fillStyle = i % 2 === 0 ? pal.core : pal.lit;
+        ctx.beginPath();
+        ctx.arc(x, y, 4 + energy * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawVisWave(W, H, d, pal, now) {
+      const cy = H / 2;
+      const energy = Math.min(1, (d[0] * 0.25 + d[1] * 0.5 + d[2] * 0.25) / 225);
+      const t = now * 0.001;
+
+      // Subtle grid baseline
+      ctx.strokeStyle = pal.unlit;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(16, cy);
+      ctx.lineTo(W - 16, cy);
+      ctx.stroke();
+
+      // 4 layered harmonic glowing ribbons
+      const layers = [
+        { amp: 150, freq: 0.012, spd: 3.4, lw: 5.5, col: pal.lit,  alpha: 0.95 },
+        { amp: 115, freq: 0.019, spd: -4.2, lw: 3.5, col: pal.core, alpha: 0.85 },
+        { amp: 85,  freq: 0.027, spd: 5.3, lw: 2.4, col: pal.lit,  alpha: 0.55 },
+        { amp: 55,  freq: 0.009, spd: -2.5, lw: 2.0, col: pal.core, alpha: 0.40 }
+      ];
+      for (let li = 0; li < layers.length; li++) {
+        const L = layers[li];
+        const amp = (14 + energy * L.amp) * (kittState === "M" ? 0.25 : 1);
+        ctx.save();
+        ctx.globalAlpha = L.alpha;
+        ctx.strokeStyle = L.col;
+        ctx.shadowColor = pal.glow;
+        ctx.shadowBlur = li === 0 ? 18 : 10;
+        ctx.lineWidth = L.lw;
+        ctx.beginPath();
+        for (let x = 12; x <= W - 12; x += 6) {
+          const nx = (x - 12) / (W - 24);
+          const env = Math.sin(nx * Math.PI); // taper smoothly at edges
+          const y = cy + Math.sin(x * L.freq + t * L.spd + li) * amp * env
+                       + Math.sin(x * L.freq * 2.1 - t * L.spd * 0.7) * (amp * 0.28) * env;
+          if (x === 12) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawVisEq(W, H, d, pal, now) {
+      const bands = 24;
+      const gap = 6;
+      const padX = 18;
+      const barW = Math.floor((W - padX * 2 - gap * (bands - 1)) / bands);
+      const t = now * 0.001;
+      const cy = H / 2;
+      const maxHalfH = H * 0.44;
+      const segH = 10, segGap = 4;
+
+      for (let i = 0; i < bands; i++) {
+        const centerDist = Math.abs(i - (bands - 1) / 2) / ((bands - 1) / 2);
+        const baseLvl = i < 8 ? d[0] : (i < 16 ? d[1] : d[2]);
+        const shape = 0.55 + 0.45 * Math.cos(centerDist * Math.PI * 0.75);
+        const ripple = 0.65 + 0.35 * Math.sin(t * 7.2 + i * 0.72);
+        const norm = Math.min(1, (baseLvl / 240) * shape * ripple);
+        const segs = Math.max(1, Math.round(norm * (maxHalfH / (segH + segGap))));
+        eqPeaks[i] = segs >= eqPeaks[i] ? segs : Math.max(segs, eqPeaks[i] - 0.16);
+        const peakS = Math.round(eqPeaks[i]);
+        const x = padX + i * (barW + gap);
+        const maxSegs = Math.floor(maxHalfH / (segH + segGap));
+
+        for (let s = 0; s < maxSegs; s++) {
+          const on = s < segs;
+          const isPeak = !on && peakS >= 2 && s === peakS - 1;
+          const dy = s * (segH + segGap);
+          const yUp = cy - segH - dy - 2;
+          const yDn = cy + dy + 2;
+          if (on || isPeak) {
+            ctx.save();
+            ctx.shadowColor = pal.glow;
+            ctx.shadowBlur = on ? 10 : 5;
+            ctx.fillStyle = (isPeak || s >= maxSegs - 3) ? pal.core : pal.lit;
+            ctx.fillRect(x, yUp, barW, segH);
+            ctx.fillRect(x, yDn, barW, segH);
+            ctx.restore();
+          } else {
+            ctx.fillStyle = pal.unlit;
+            ctx.fillRect(x, yUp, barW, segH);
+            ctx.fillRect(x, yDn, barW, segH);
+          }
+        }
+      }
+    }
+
+    function drawVisHal(W, H, d, pal, now) {
+      const cx = W / 2, cy = H / 2;
+      const energy = Math.min(1, (d[0] * 0.25 + d[1] * 0.5 + d[2] * 0.25) / 225);
+      const t = now * 0.001;
+
+      // Metallic outer bezel rings
+      const bezel = ctx.createLinearGradient(cx - 210, cy - 210, cx + 210, cy + 210);
+      bezel.addColorStop(0, "#4e5566");
+      bezel.addColorStop(0.5, "#151822");
+      bezel.addColorStop(1, "#3a4052");
+      ctx.fillStyle = bezel;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 206, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#06070a";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 184, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Deep glowing iris
+      const irisR = 148 + energy * 18;
+      ctx.save();
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 32;
+      const ig = ctx.createRadialGradient(cx, cy, 6, cx, cy, irisR);
+      ig.addColorStop(0, "#ffffff");
+      ig.addColorStop(0.14 + energy * 0.14, pal.core);
+      ig.addColorStop(0.48 + energy * 0.12, pal.lit);
+      ig.addColorStop(0.84, pal.unlit);
+      ig.addColorStop(1, "#000000");
+      ctx.fillStyle = ig;
+      ctx.beginPath();
+      ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Subtle inner lens rings
+      ctx.strokeStyle = "rgba(255,255,255,0.12)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 122, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 166, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Curved glass specular highlights
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.28)";
+      ctx.lineWidth = 10;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 146, -2.42, -1.68);
+      ctx.stroke();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 146, 0.55 + Math.sin(t * 0.5) * 0.04, 1.05 + Math.sin(t * 0.5) * 0.04);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawKitt() {
+      const W = canvas.width, H = canvas.height;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, H);
+      const now = performance.now();
+      const pal = getActivePalette(now);
+
+      let d = [...lvls];
+      if (kittState === "I") {
+        const b = 24 + 24 * (0.5 + 0.5 * Math.sin(now * 0.0032));
+        d = [b * 0.58, b, b * 0.58];
+      } else if (kittState === "T") {
+        const p = (now * 0.0038) % 2;
+        const pos = p <= 1 ? p * 2 : (2 - p) * 2;
+        d = [0, 1, 2].map(c => 38 + 205 * Math.pow(Math.max(0, 1 - Math.abs(pos - c) * 0.95), 1.5));
+      } else if (kittState === "M") {
+        d = [0, 18, 0];
+      }
+
+      if (visStyle === "jarvis") drawVisJarvis(W, H, d, pal, now);
+      else if (visStyle === "orb") drawVisOrb(W, H, d, pal, now);
+      else if (visStyle === "wave") drawVisWave(W, H, d, pal, now);
+      else if (visStyle === "eq") drawVisEq(W, H, d, pal, now);
+      else if (visStyle === "hal") drawVisHal(W, H, d, pal, now);
+      else drawVisKitt(W, H, d, pal);
+
       requestAnimationFrame(drawKitt);
     }
     requestAnimationFrame(drawKitt);
