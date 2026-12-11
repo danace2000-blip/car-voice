@@ -1118,6 +1118,11 @@
       if (cap && (role === "assistant" || role === "user")) {
         cap.textContent = (role === "user" ? "You: " : "") + text;
       }
+      if (role === "assistant" && cydLinked && text) {
+        const cleanCyd = String(text).replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 260);
+        const title = ((document.getElementById("inpCharName")?.value || "KITT").trim() + " ANSWER").slice(0, 20);
+        if (cleanCyd) sendCydCmd(`ANS:${title}|${cleanCyd}`);
+      }
     }
 
     const HIST_STORE_KEY = "car_voice_history_v1";
@@ -2184,6 +2189,76 @@
       if (s === "EVT:TAP") {
         if (busy || activeSourceNode) interruptPlayback();
         else if (started) toggleMute();
+        return;
+      }
+      if (s === "EVT:PHONE_TALK") {
+        await onMainPress();
+        return;
+      }
+      if (s === "EVT:PHONE_MUTE") {
+        if (started) toggleMute();
+        return;
+      }
+      if (s.startsWith("EVT:TEXT_ASK:")) {
+        const q = s.slice(13).trim();
+        if (q) await submitUserText(q);
+        return;
+      }
+      if (s.startsWith("EVT:INPUT:")) {
+        const opt = s.slice(10).trim();
+        if (!opt) return;
+        if (/^\+1/i.test(opt)) {
+          bumpGameScore("player");
+        } else if (/^stop/i.test(opt)) {
+          stopGame(true);
+        } else if (/^hint$/i.test(opt)) {
+          await submitUserText("Give me a hint for this round.");
+        } else if (/^next$/i.test(opt)) {
+          await submitUserText("Next round or next question.");
+        } else {
+          await submitUserText(opt);
+        }
+        return;
+      }
+      if (s.startsWith("EVT:GAME_START:")) {
+        const mode = s.slice(15).trim() || "trivia";
+        await startGame(mode, "", true);
+        return;
+      }
+      if (s === "EVT:YT_TOGGLE") {
+        ytTogglePlayPause();
+        return;
+      }
+      if (s === "EVT:YT_NEXT") {
+        ytNextTrack();
+        return;
+      }
+      if (s === "EVT:YT_STOP") {
+        ytStop();
+        return;
+      }
+      if (s === "EVT:YT_LIST_REQ") {
+        syncYtListToCyd();
+        syncYtNowToCyd();
+        return;
+      }
+      if (s.startsWith("EVT:YT_PICK:")) {
+        const idx = parseInt(s.slice(12), 10);
+        if (!isNaN(idx) && idx >= 0 && idx < ytState.queue.length) {
+          ytState.queueIdx = idx;
+          ytState.track = ytState.queue[idx];
+          ytState.active = true;
+          setYtStatus(`Loading: ${ytState.track.title}`, "ok");
+          ensureYtPlayer(ytState.track.videoId);
+          renderYtUi();
+          syncYtListToCyd();
+        }
+        return;
+      }
+      if (s.startsWith("EVT:YT_QUERY:")) {
+        const q = s.slice(13).trim();
+        if (q) await playYouTubeQuery(q);
+        return;
       }
     }
 
@@ -3057,6 +3132,7 @@
         if (box) box.classList.remove("active");
         if (fsB) fsB.style.display = "none";
         if (fsBtn) fsBtn.textContent = "Play Trivia";
+        if (cydLinked) sendCydCmd("PROMPT:CLEAR");
         return;
       }
 
@@ -3072,6 +3148,10 @@
         fsB.className = "badge ok";
       }
       if (fsBtn) fsBtn.textContent = `Stop Game (${summary})`;
+      if (cydLinked) {
+        const gTitle = `${meta.title.split(" ")[0]} ${activeGame.playerScore}-${activeGame.kittScore}`.slice(0, 18);
+        sendCydCmd(`PROMPT:${gTitle}|Hint|Next|+1 Pt|Stop`);
+      }
     }
 
     function activateGameState(mode, topic = "") {
@@ -3170,6 +3250,31 @@
       }
     }
 
+    let lastCydYtNowKey = "";
+    function syncYtNowToCyd(force = false) {
+      if (!cydLinked) return;
+      const playFlag = ytState.playing ? 1 : 0;
+      const t = (ytState.track ? ytState.track.title : "No Track Playing").replace(/[|\r\n]+/g, " ").trim().slice(0, 56);
+      const a = (ytState.track ? ytState.track.author : "YouTube").replace(/[|\r\n]+/g, " ").trim().slice(0, 34);
+      const payload = `YT_NOW:${playFlag}|${t}|${a}`;
+      if (!force && payload === lastCydYtNowKey) return;
+      lastCydYtNowKey = payload;
+      sendCydCmd(payload);
+    }
+
+    function syncYtListToCyd() {
+      if (!cydLinked) return;
+      sendCydCmd("YT_LIST:CLEAR");
+      const items = ytState.queue.slice(0, 8);
+      for (let i = 0; i < items.length; i++) {
+        const sel = (i === ytState.queueIdx) ? 1 : 0;
+        const t = String(items[i].title || "Video").replace(/[|\r\n]+/g, " ").trim().slice(0, 42);
+        const a = String(items[i].author || "YouTube").replace(/[|\r\n]+/g, " ").trim().slice(0, 24);
+        sendCydCmd(`YT_LIST:ADD:${sel}|${t}|${a}`);
+      }
+      sendCydCmd("YT_LIST:DONE");
+    }
+
     function renderYtUi() {
       const badge = document.getElementById("ytTrackBadge");
       const wrap = document.getElementById("ytPlayerWrap");
@@ -3205,6 +3310,7 @@
         const shortTitle = (ytState.track.title || "Track").slice(0, 18);
         fsBtn.textContent = ytState.playing ? `Pause: ${shortTitle}` : `Play: ${shortTitle}`;
       }
+      syncYtNowToCyd(false);
     }
 
     function extractYouTubeVideoId(raw) {
@@ -3423,6 +3529,8 @@
       addMsg("system", `YouTube: ${ytState.track.title}`);
       ensureYtPlayer(ytState.track.videoId);
       renderYtUi();
+      syncYtListToCyd();
+      syncYtNowToCyd(true);
       return true;
     }
 
@@ -3441,6 +3549,7 @@
       }
       resumeMicIfPausedForMusic();
       renderYtUi();
+      syncYtNowToCyd(true);
     }
 
     function ytResume() {
@@ -3490,6 +3599,7 @@
       setYtStatus('YouTube stopped. Say "Play [song] on YouTube" anytime.', "");
       resumeMicIfPausedForMusic();
       renderYtUi();
+      syncYtNowToCyd(true);
     }
 
     function onFsMusicBtn() {
